@@ -1,0 +1,9 @@
+# Local configuration and per-install state: never commit
+config.json
+runs/
+notifications.json
+testcases.json
+.demo-state/
+node_modules/
+.DS_Store
+*.log

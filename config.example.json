@@ -1,0 +1,19 @@
+{
+  "workspaceRoot": "/path/to/your/workspace",
+  "reportsDir": "/path/to/your/workspace/qa-reports",
+  "projectKey": "PROJ",
+  "readyStatus": "Ready for Testing",
+  "jiraBrowseUrl": "https://your-company.atlassian.net/browse/",
+  "acceptanceField": "customfield_10000",
+  "releaseRepo": "/path/to/your/workspace/frontend",
+  "testcaseScript": "/path/to/your/workspace/.claude/scripts/qa_testcase.py",
+  "regressionLabel": "Regression",
+  "smokeCycle": { "key": "PROJ-R1", "name": "Smoke / Critical Paths", "limit": 50 },
+  "cycleHints": {
+    "Checkout": ["cart", "checkout", "payment"],
+    "Login": ["login", "password", "sso"]
+  },
+  "claudeBin": "claude",
+  "jiraBin": "jira",
+  "pythonBin": "python3"
+}
