@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA Agent Dashboard</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <h1>QA Agent Dashboard</h1>
+    <span id="demoBadge" class="pill pill-warn" hidden title="Sample data: no Jira, Zephyr or Claude CLI calls">demo</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab is-active" data-view="run" role="tab">Run a skill</button>
+    <button class="tab" data-view="queue" role="tab">
+      Ready for Testing <span id="queueBadge" class="tab-badge" hidden></span>
+    </button>
+    <button class="tab" data-view="reports" role="tab">Reports</button>
+    <button class="tab" data-view="history" role="tab">History</button>
+  </nav>
+  <div class="topbar-right">
+    <button id="notifyBtn" class="btn btn-ghost" hidden title="Desktop notification when a skill run finishes">Desktop alerts for runs</button>
+    <div class="bell-wrap">
+      <button id="bellBtn" class="bell" title="Jira notifications">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
+        <span id="bellCount" class="bell-count" hidden></span>
+      </button>
+      <div id="bellPanel" class="bell-panel" hidden>
+        <div class="bell-head">
+          <strong>Jira notifications</strong>
+          <span id="bellMeta" class="dim small"></span>
+          <button id="bellRefresh" class="link-btn">Refresh</button>
+          <button id="bellReadAll" class="link-btn">Mark all read</button>
+        </div>
+        <div class="bell-filters" id="bellFilters"></div>
+        <div id="bellBanner" class="banner is-warn" hidden></div>
+        <ul id="bellList" class="bell-list"></ul>
+      </div>
+    </div>
+    <span id="activeCount" class="pill pill-quiet">idle</span>
+  </div>
+</header>
+
+<!-- ───────────────────────── Run view ───────────────────────── -->
+<main id="view-run" class="view is-active">
+  <section class="col col-left">
+    <h2 class="col-title">Skills</h2>
+    <div id="skillList" class="skill-list"></div>
+    <div class="note">
+      <strong>at-generator</strong> isn't here — it opens a visible browser and asks
+      clarifying questions, so it runs in Terminal. Use <em>Run AT</em> on a ticket to
+      open it there.
+    </div>
+  </section>
+
+  <section class="col col-main">
+    <div class="run-header">
+      <h2 class="col-title" id="runTitle">No run yet</h2>
+      <div class="run-meta" id="runMeta"></div>
+      <div class="run-actions">
+        <button id="resumeBtn" class="btn btn-ghost" hidden title="Open Terminal with this run's session resumed">Continue in terminal</button>
+        <button id="stopBtn" class="btn btn-danger" hidden>Stop run</button>
+      </div>
+    </div>
+
+    <div id="runEmpty" class="empty">
+      <p>Pick a skill on the left and start a run.</p>
+      <p class="dim">Progress streams here live; finished reports land in <code>qa-reports/</code>.</p>
+    </div>
+
+    <div id="runBody" class="run-body" hidden>
+      <div id="runBanner" class="banner" hidden></div>
+      <ol id="stream" class="stream"></ol>
+      <div id="runSummary" class="run-summary" hidden></div>
+    </div>
+
+    <div id="runSidebar" class="runs-strip" hidden>
+      <h3>Recent runs <button id="allRunsBtn" class="link-btn">see all in History</button></h3>
+      <ul id="runsList"></ul>
+    </div>
+  </section>
+</main>
+
+<!-- ──────────────────── Ready for Testing view ──────────────────── -->
+<main id="view-queue" class="view view-single">
+  <section class="col col-wide">
+    <div class="queue-header">
+      <div>
+        <h2 class="col-title" style="margin-bottom:4px">Ready for Testing</h2>
+        <div class="dim small" id="queueMeta">Loading from Jira…</div>
+      </div>
+      <div class="queue-controls">
+        <input id="queueSearch" class="search" type="search" placeholder="Filter by key, summary or assignee…" />
+        <button id="queueRefresh" class="btn btn-ghost">Refresh</button>
+      </div>
+    </div>
+
+    <div id="queueBanner" class="banner is-warn" hidden></div>
+
+    <div id="queueEmpty" class="empty" hidden>
+      <p>Nothing is sitting in Ready for Testing right now.</p>
+    </div>
+
+    <table id="queueTable" class="queue-table" hidden>
+      <thead>
+        <tr>
+          <th>Ticket</th>
+          <th>Summary</th>
+          <th>Type</th>
+          <th>Priority</th>
+          <th>Assignee</th>
+          <th>Updated</th>
+          <th>Analysis</th>
+          <th>Test case</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="queueBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<!-- ─────────────────────── Reports view ─────────────────────── -->
+<main id="view-reports" class="view">
+  <section class="col col-left">
+    <h2 class="col-title">Report library</h2>
+    <input id="reportSearch" class="search" type="search" placeholder="Filter by name — 3+ characters also searches inside reports" />
+    <div id="reportCount" class="dim small"></div>
+    <div id="reportGroups" class="report-groups"></div>
+    <div id="searchHits" class="search-hits" hidden></div>
+  </section>
+  <section class="col col-main">
+    <div class="report-header">
+      <h2 class="col-title" id="reportTitle">Select a report</h2>
+      <div class="run-meta" id="reportMeta"></div>
+      <div class="run-actions" id="reportActions"></div>
+    </div>
+    <div id="reportEmpty" class="empty">
+      <p>Choose a report to read it here.</p>
+      <p class="dim">Tables render as tables — no need to squint at raw markdown.</p>
+    </div>
+    <article id="reportBody" class="markdown" hidden></article>
+    <div id="imageBody" class="image-view" hidden></div>
+  </section>
+</main>
+
+<!-- ─────────────────────── History view ─────────────────────── -->
+<main id="view-history" class="view view-single">
+  <section class="col col-wide">
+    <h2 class="col-title">Cost and time per skill</h2>
+    <table class="queue-table stats-table">
+      <thead>
+        <tr>
+          <th>Skill</th>
+          <th>Runs</th>
+          <th>Succeeded</th>
+          <th>Failed / stopped</th>
+          <th>Avg time (successful)</th>
+          <th>Avg cost</th>
+          <th>Total cost</th>
+        </tr>
+      </thead>
+      <tbody id="statsBody"></tbody>
+    </table>
+    <div id="statsNote" class="dim small stats-note"></div>
+
+    <div class="queue-header history-header">
+      <h2 class="col-title">All runs</h2>
+      <div class="queue-controls">
+        <input id="historySearch" class="search" type="search" placeholder="Filter by command or status…" />
+      </div>
+    </div>
+    <table class="queue-table">
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>Command</th>
+          <th>Model</th>
+          <th>Started</th>
+          <th>Duration</th>
+          <th>Cost</th>
+          <th>Reports</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="historyBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<!-- ───────────────────── Test case dialog ───────────────────── -->
+<dialog id="tcDialog" class="tc-dialog">
+  <form method="dialog" id="tcForm">
+    <header class="tc-head">
+      <div>
+        <h2 id="tcTitle">Create Zephyr test case</h2>
+        <div id="tcSub" class="dim small"></div>
+      </div>
+      <button type="button" class="btn btn-ghost" id="tcClose">Close</button>
+    </header>
+    <div id="tcBody" class="tc-body"></div>
+    <footer class="tc-foot" id="tcFoot"></footer>
+  </form>
+</dialog>
+
+<!-- ──────────────────── Terminal confirmation ──────────────────── -->
+<dialog id="confirmDialog" class="tc-dialog confirm-dialog">
+  <div class="tc-head">
+    <h2 id="confirmTitle"></h2>
+  </div>
+  <div id="confirmBody" class="tc-body"></div>
+  <div class="tc-foot">
+    <button type="button" class="btn btn-ghost" id="confirmCancel">Cancel</button>
+    <button type="button" class="btn" id="confirmOk">Open Terminal</button>
+  </div>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>
