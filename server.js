@@ -2,7 +2,7 @@
 "use strict";
 
 /**
- * QA Agent Dashboard — a local web UI for the QA skills that normally run as
+ * QA AI-assisted Dashboard — a local web UI for the QA skills that normally run as
  * slash commands in Claude Code.
  *
  * Zero dependencies: node built-ins only. Start with `node server.js`
@@ -1859,7 +1859,7 @@ const server = http.createServer(async (req, res) => {
 loadHistory();
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  QA Agent Dashboard  →  http://localhost:${PORT}${demo ? "  (demo mode)" : ""}\n`);
+  console.log(`\n  QA AI-assisted Dashboard  →  http://localhost:${PORT}${demo ? "  (demo mode)" : ""}\n`);
   console.log(`  reports   ${REPORTS_DIR}`);
   console.log(`  run logs  ${RUNS_DIR} (${runs.size} on record)`);
   console.log(`  claude    ${CLAUDE_BIN}`);

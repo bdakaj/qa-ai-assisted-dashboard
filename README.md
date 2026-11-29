@@ -1,4 +1,4 @@
-# QA Agent Dashboard
+# QA AI-assisted Dashboard
 
 A local web UI for AI-assisted QA: run Claude Code QA agents, follow the tickets waiting for QA, and keep every report in one searchable place.
 
