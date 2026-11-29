@@ -215,6 +215,14 @@ const STEPS = {
     ["text", "No-Go until SHOP-109 B1 is fixed and SHOP-111 is merged or moved."],
     ["tool", "Write", "qa-reports/RELEASE-COMPARISON-….md", "Report written"],
   ],
+  "release-readiness": (arg) => [
+    ["tool", "Read", `qa-reports/RELEASE-COMPARISON-…-vs-${arg.replace(/\//g, "-")}.md`, "12 tickets, 1 HIGH, 2 MEDIUM, 1 LOW, bug B1"],
+    ["tool", "Read", "brain/lessons-learned.md, areas-and-combinations.md, customer-setups.md", "6 lessons, 6 risk areas"],
+    ["tool", "Read", "brain/test-cases-index-1.md, test-cases-index-2.md", "43 cases, 11 smoke"],
+    ["tool", "Bash", "grep -n -A 15 -E 'SHOP-T3:|SHOP-T11:|SHOP-T12:|SHOP-T39:' brain/test-cases.md", "Steps for 4 candidate cases"],
+    ["text", "Coupons and rounding drive most extras. App v3 and GBP rounding have no exact case, so they become gaps."],
+    ["tool", "Write", `qa-reports/RELEASE-READINESS-${arg.replace(/\//g, "-")}.md`, "Report written"],
+  ],
 };
 
 /**
@@ -273,6 +281,13 @@ function writeReport(run, reportsDir) {
     const [oldB, newB] = parts.length > 1 ? parts : ["previous", parts[0]];
     name = `RELEASE-COMPARISON-${oldB}-vs-${newB}.md`;
     fs.copyFileSync(path.join(SEED_REPORTS, "RELEASE-COMPARISON-release-2026.11.1-vs-release-2026.11.2.md"), path.join(reportsDir, name));
+  } else if (run.skillId === "release-readiness") {
+    const label = run.args.trim().replace(/\//g, "-");
+    name = `RELEASE-READINESS-${label}.md`;
+    const text = fs
+      .readFileSync(path.join(SEED_REPORTS, "RELEASE-READINESS-release-2026.11.2.md"), "utf8")
+      .replace(/^# Release Readiness: .*$/m, `# Release Readiness: ${label}`);
+    fs.writeFileSync(path.join(reportsDir, name), text);
   }
   return name ? [name] : [];
 }
@@ -300,6 +315,7 @@ function seed() {
     { id: "d3m0a003", skillId: "qa-ticket", name: "QA Ticket Analyzer", prompt: "/qa-ticket SHOP-109", h: 4, min: 5.1, cost: 0.97, report: "SHOP-109.md" },
     { id: "d3m0a004", skillId: "qa-inspector", name: "QA Inspector", prompt: "/qa-inspector", h: 170, min: 14.8, cost: 3.05, report: "qa-inspector-2026-11-20.md" },
     { id: "d3m0a005", skillId: "release-compare", name: "Release Comparison", prompt: "/release-compare release/2026.11.1 release/2026.11.2", h: 50, min: 18.3, cost: 4.21, report: "RELEASE-COMPARISON-release-2026.11.1-vs-release-2026.11.2.md" },
+    { id: "d3m0a007", skillId: "release-readiness", name: "Release Readiness", prompt: "/release-readiness release/2026.11.2", h: 48, min: 5.4, cost: 1.63, report: "RELEASE-READINESS-release-2026.11.2.md" },
     { id: "d3m0a006", skillId: "qa-ticket", name: "QA Ticket Analyzer", prompt: "/qa-ticket SHOP-113", h: 22, min: 1.4, cost: 0.18, error: "Stopped from the dashboard." },
   ];
   for (const r of runs) {

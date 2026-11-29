@@ -79,6 +79,27 @@ const SKILLS = [
     reportFor: (args) => (name) => name === `${args}.md`,
   },
   {
+    id: "release-readiness",
+    name: "Release Readiness",
+    blurb:
+      "Turns a release-compare report into a test path: what ships, extra regression cases on top of smoke, combinations, and gaps.",
+    command: "/release-readiness",
+    defaultModel: "opus",
+    fields: [
+      {
+        name: "newBranch",
+        label: "Release",
+        placeholder: "release/2026.11.2",
+        required: true,
+        pattern: "^[\\w./-]+$",
+        datalist: "branches",
+        hint: "Required. Run Release Comparison for this release first.",
+      },
+    ],
+    buildArgs: (v) => v.newBranch.trim(),
+    reportFor: () => (name) => name.startsWith("RELEASE-READINESS-"),
+  },
+  {
     id: "qa-inspector",
     name: "QA Inspector",
     blurb:

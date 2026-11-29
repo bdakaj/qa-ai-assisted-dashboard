@@ -22,7 +22,7 @@ Or `./start-demo.sh` to start it in the background and open the browser (`./star
 
 | Tab | What you get |
 |---|---|
-| **Run a skill** | Pick a QA agent (Ticket Analyzer, QA Inspector, Release Comparison), fill in the ticket or branch, choose a model and start. Tool calls, sub-agents and the final summary stream live (Server-Sent Events). Finished runs link to the report they wrote. |
+| **Run a skill** | Pick a QA agent (Ticket Analyzer, Release Readiness, QA Inspector, Release Comparison), fill in the ticket or branch, choose a model and start. Tool calls, sub-agents and the final summary stream live (Server-Sent Events). Finished runs link to the report they wrote. |
 | **Ready for Testing** | Every ticket waiting for QA, with the pipeline per row: **Analyze** → **Test case** → **Run AT**. Shows whether a report exists, whether it's stale (the ticket changed after the report was written), linked test cases, and lets you move the ticket's status. Expand a row to read the description, acceptance criteria and comments. |
 | **Reports** | All Markdown reports grouped by type (Tickets, Releases, QA Inspector, Bugs, Drafts). Full-text search with highlighted hits. |
 | **History** | Every run on record (survives restarts), with average time and cost per skill. |
@@ -40,13 +40,18 @@ Or `./start-demo.sh` to start it in the background and open the browser (`./star
 
 ### The QA agents behind it
 
-The skills are Claude Code custom commands that read the live codebase. They are published separately in [claude-code-qa-agents](https://github.com/bdakaj/claude-code-qa-agents):
+The skills are Claude Code custom commands that read the live codebase. They live in [`skills/`](skills/) (also published in [claude-code-qa-agents](https://github.com/bdakaj/claude-code-qa-agents)):
 
 - **QA Ticket Analyzer** (`/qa-ticket`): reads a Jira ticket, finds every related commit in the front-end and back-end repos, checks each acceptance criterion against the code, hunts regressions and writes a report with a test scenario.
+- **Release Readiness** (`/release-readiness`): turns a release-compare report into a test path for the release: what ships (including tickets missing from the fixVersion and late cherry-picks), bugs and release blockers with the cases to rerun after a fix, extra regression cases on top of the smoke set, the risky **combinations** to cover, and gaps where no test case exists. It reads the [QA Brain](brain/), never invents a test case key, and cites a source for every pick.
 - **QA Inspector** (`/qa-inspector`): reviews everything merged since the last run across all repos and ranks regression risk.
 - **Release Comparison** (`/release-compare`): diffs two release branches, checks them against the Jira fixVersion and ranks risk to support the go/no-go call.
 - **Test Case Creator** (`/qa-testcase`): turns a report's test scenario into a Zephyr test case (reviewed in a dialog before anything is created) and suggests the right regression cycle.
 - **AT Generator** (`/at-generator`): turns a report into a runnable Playwright + TypeScript E2E test. It opens a headed browser and may ask questions, so the dashboard hands it off to Terminal.
+
+### The QA Brain
+
+[`brain/`](brain/) is the domain knowledge Release Readiness uses: the regression test case catalogue exported from Zephyr (with a compact two-part index so each part fits in one read), the areas and combinations that broke after past releases, customer setups that change behaviour, and lessons learned when an analysis missed something. The demo Brain is fictional Acme Shop data; in real use it holds your own project's knowledge and stays private.
 
 ## Design notes
 
@@ -60,8 +65,9 @@ The skills are Claude Code custom commands that read the live codebase. They are
 
 1. Copy `config.example.json` to `config.json` and fill it in (workspace folder, Jira project key, Jira URL, acceptance criteria field, Zephyr cycles).
 2. Install and log in to the [`jira` CLI](https://github.com/ankitpokhrel/jira-cli), and set `JIRA_API_TOKEN`.
-3. Put your QA commands in `<workspace>/.claude/commands/` and the test case helper script at `testcaseScript`.
-4. Run `./start.sh`, or `./install-launchd.sh` to keep it running in the background on macOS.
+3. Put your QA commands (from `skills/`) in `<workspace>/.claude/commands/`, copy `skills/qa-config.example.md` to `<workspace>/.claude/qa-config.md` and fill it in, and put the test case helper script (`scripts/qa_testcase.py`) at `testcaseScript`.
+4. For Release Readiness, build your own `brain/` with `brain/tools/export_test_cases.py` and `brain/tools/build_index.py`.
+5. Run `./start.sh`, or `./install-launchd.sh` to keep it running in the background on macOS.
 
 `config.json`, `runs/`, `notifications.json` and `testcases.json` are git-ignored: they hold your local data.
 
