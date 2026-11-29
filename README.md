@@ -1,40 +1,71 @@
 # QA AI-assisted Dashboard
 
-A local web UI for AI-assisted QA: run Claude Code QA agents, follow the tickets waiting for QA, and keep every report in one searchable place.
+A local web UI for AI-assisted QA. It runs Claude Code QA agents (slash commands) from the browser, shows the Jira tickets waiting for QA, keeps every report in one searchable place, and turns reports into Zephyr test cases.
 
-> **Portfolio project.** This is a cleaned-up demo of a dashboard I built and use in my day-to-day QA work. The real one runs against private client repositories, so all client code and data are removed here. It **runs in demo mode out of the box** with a fictional "Acme Shop" project.
-
-## Status
-
-Work in progress. The server and the web UI are in place; start scripts and full documentation come next.
+> **Portfolio project.** I built this dashboard for my day-to-day QA work. My production work is in private client repositories, so this repo has all client code and data removed. It **runs in demo mode out of the box**, with a fictional "Acme Shop" project (tickets, reports, run history), so you can try every screen without Jira, Zephyr or the Claude CLI.
 
 ## Try it (demo mode)
 
-Requires Node 20+. Zero dependencies, no `npm install`.
+Requires Node 20+ and nothing else (no `npm install`, zero dependencies).
 
 ```bash
-node server.js        # → open http://localhost:4317 (demo mode)
+git clone <this repo>
+cd qa-ai-assisted-dashboard
+node server.js            # → http://localhost:4317  (demo mode)
 ```
+
+Or `./start-demo.sh` to start it in the background and open the browser (`./start-demo.sh stop` to stop it). Demo state is re-created from `demo/` on every start, so you can click everything.
+
+![A QA Ticket Analyzer run streaming live](docs/screenshots/run-streaming.png)
+
+## What it does
 
 | Tab | What you get |
 |---|---|
-| **Run a skill** | Start a QA agent (Ticket Analyzer, QA Inspector, Release Comparison) and watch its tool calls stream live. Finished runs link to their report. |
-| **Ready for Testing** | Tickets waiting for QA, with the pipeline per row: Analyze → Test case → Run AT. Expand a row for description, acceptance criteria and comments. |
-| **Reports** | Every report, grouped by type, with full-text search. |
-| **History** | All runs with average time and cost per skill. |
+| **Run a skill** | Pick a QA agent (Ticket Analyzer, QA Inspector, Release Comparison), fill in the ticket or branch, choose a model and start. Tool calls, sub-agents and the final summary stream live (Server-Sent Events). Finished runs link to the report they wrote. |
+| **Ready for Testing** | Every ticket waiting for QA, with the pipeline per row: **Analyze** → **Test case** → **Run AT**. Shows whether a report exists, whether it's stale (the ticket changed after the report was written), linked test cases, and lets you move the ticket's status. Expand a row to read the description, acceptance criteria and comments. |
+| **Reports** | All Markdown reports grouped by type (Tickets, Releases, QA Inspector, Bugs, Drafts). Full-text search with highlighted hits. |
+| **History** | Every run on record (survives restarts), with average time and cost per skill. |
+| **Bell** | Jira activity built from the changelog: tickets moved to Ready for Testing, assignments, @-mentions, comments, field changes. |
 
-The bell shows Jira activity. In demo mode, runs are simulated and Jira links are disabled.
+### Screenshots
 
-The API is also usable on its own:
+**Ready for Testing:** each ticket's pipeline (Analyze → Test case → Run AT), with a row expanded to show the description, acceptance criteria and comments.
 
-```bash
-curl -s localhost:4317/api/jira/ready            # tickets waiting for QA
-curl -s "localhost:4317/api/search?q=coupon"     # full-text search across reports
-```
+![Ready for Testing queue with an expanded ticket](docs/screenshots/ready-for-testing.png)
+
+| Report library | History: cost and time per skill |
+|---|---|
+| ![A QA report open in the report library](docs/screenshots/report.png) | ![Run history with cost and time per skill](docs/screenshots/history.png) |
+
+### The QA agents behind it
+
+The skills are Claude Code custom commands that read the live codebase. They are published separately in [claude-code-qa-agents](https://github.com/bdakaj/claude-code-qa-agents):
+
+- **QA Ticket Analyzer** (`/qa-ticket`): reads a Jira ticket, finds every related commit in the front-end and back-end repos, checks each acceptance criterion against the code, hunts regressions and writes a report with a test scenario.
+- **QA Inspector** (`/qa-inspector`): reviews everything merged since the last run across all repos and ranks regression risk.
+- **Release Comparison** (`/release-compare`): diffs two release branches, checks them against the Jira fixVersion and ranks risk to support the go/no-go call.
+- **Test Case Creator** (`/qa-testcase`): turns a report's test scenario into a Zephyr test case (reviewed in a dialog before anything is created) and suggests the right regression cycle.
+- **AT Generator** (`/at-generator`): turns a report into a runnable Playwright + TypeScript E2E test. It opens a headed browser and may ask questions, so the dashboard hands it off to Terminal.
+
+## Design notes
+
+- **Zero dependencies:** Node built-ins only (`http`, `child_process`, `fs`). Vanilla JS front end.
+- **Streaming:** runs use `claude -p --output-format stream-json`, parsed into compact events and pushed to the browser over SSE. Every event is also written to `runs/<id>.jsonl`, so history and replay survive restarts and a crashed run comes back as "interrupted".
+- **Safety:** the server binds to `127.0.0.1` and checks Host, Origin, `Sec-Fetch-Site` and the JSON content type to block DNS rebinding and cross-site posts. Child processes get argv arrays, never a shell string. Terminal hand-offs accept only validated UUIDs, ticket keys and report names.
+- **Jira:** the ticket list uses `jira issue list --raw` (JSON, because the plain output shifts columns). Notifications and ticket details use the Jira REST API. Status changes are re-validated on the server and refused when Jira needs a form.
+- **Limits:** at most 3 concurrent runs, and one test case create per ticket at a time (double-click safe).
 
 ## Use it for real
 
-Copy `config.example.json` to `config.json` and fill it in (workspace folder, Jira project key, Jira URL, Zephyr cycles). `config.json` is git-ignored.
+1. Copy `config.example.json` to `config.json` and fill it in (workspace folder, Jira project key, Jira URL, acceptance criteria field, Zephyr cycles).
+2. Install and log in to the [`jira` CLI](https://github.com/ankitpokhrel/jira-cli), and set `JIRA_API_TOKEN`.
+3. Put your QA commands in `<workspace>/.claude/commands/` and the test case helper script at `testcaseScript`.
+4. Run `./start.sh`, or `./install-launchd.sh` to keep it running in the background on macOS.
+
+`config.json`, `runs/`, `notifications.json` and `testcases.json` are git-ignored: they hold your local data.
+
+> Real mode runs Claude Code with `--permission-mode bypassPermissions` in your workspace. Only point it at a workspace you trust.
 
 ## License
 
