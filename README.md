@@ -16,7 +16,7 @@ node server.js            # → http://localhost:4317  (demo mode)
 
 Or `./start-demo.sh` to start it in the background and open the browser (`./start-demo.sh stop` to stop it). Demo state is re-created from `demo/` on every start, so you can click everything.
 
-![A QA Ticket Analyzer run streaming live](docs/screenshots/run-streaming.png)
+![A Release Readiness run streaming live](docs/screenshots/run-streaming.png)
 
 ## What it does
 
@@ -34,9 +34,13 @@ Or `./start-demo.sh` to start it in the background and open the browser (`./star
 
 ![Ready for Testing queue with an expanded ticket](docs/screenshots/ready-for-testing.png)
 
-| Report library | History: cost and time per skill |
+| Report library: a Release Readiness report | History: cost and time per skill |
 |---|---|
-| ![A QA report open in the report library](docs/screenshots/report.png) | ![Run history with cost and time per skill](docs/screenshots/history.png) |
+| ![A Release Readiness report open in the report library](docs/screenshots/report.png) | ![Run history with cost and time per skill](docs/screenshots/history.png) |
+
+**Release Readiness test path:** the extra regression cases this release needs on top of the smoke set, each tied to the change that makes it necessary and to its source (the release-compare report or the QA Brain).
+
+![Release Readiness test path with a reason and a source for every case](docs/screenshots/release-readiness-test-path.png)
 
 ### The QA agents behind it
 
