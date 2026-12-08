@@ -1002,3 +1002,8 @@ body {
 .status-name { flex: 1; }
 
 .status-hint { color: var(--text-faint); font-size: 11.5px; }
+
+/* Release Readiness → Release Comparison review step */
+.chain-box { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: var(--warn-soft); }
+.chain-box h3 { margin: 0 0 6px; }
+.chain-box .report-links { margin-top: 8px; }

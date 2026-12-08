@@ -215,14 +215,18 @@ const STEPS = {
     ["text", "No-Go until SHOP-109 B1 is fixed and SHOP-111 is merged or moved."],
     ["tool", "Write", "qa-reports/RELEASE-COMPARISON-….md", "Report written"],
   ],
-  "release-readiness": (arg) => [
-    ["tool", "Read", `qa-reports/RELEASE-COMPARISON-…-vs-${arg.replace(/\//g, "-")}.md`, "12 tickets, 1 HIGH, 2 MEDIUM, 1 LOW, bug B1"],
+  "release-readiness": (args) => {
+    // args: "<release> [<reviewed release-compare report>]"
+    const [arg, report] = args.trim().split(/\s+/);
+    return [
+    ["tool", "Read", report ? `qa-reports/${report}` : `qa-reports/RELEASE-COMPARISON-…-vs-${arg.replace(/\//g, "-")}.md`, "12 tickets, 1 HIGH, 2 MEDIUM, 1 LOW, bug B1"],
     ["tool", "Read", "brain/lessons-learned.md, areas-and-combinations.md, customer-setups.md", "6 lessons, 6 risk areas"],
     ["tool", "Read", "brain/test-cases-index-1.md, test-cases-index-2.md", "43 cases, 11 smoke"],
     ["tool", "Bash", "grep -n -A 15 -E 'SHOP-T3:|SHOP-T11:|SHOP-T12:|SHOP-T39:' brain/test-cases.md", "Steps for 4 candidate cases"],
     ["text", "Coupons and rounding drive most extras. App v3 and GBP rounding have no exact case, so they become gaps."],
     ["tool", "Write", `qa-reports/RELEASE-READINESS-${arg.replace(/\//g, "-")}.md`, "Report written"],
-  ],
+    ];
+  },
 };
 
 /**
@@ -282,7 +286,7 @@ function writeReport(run, reportsDir) {
     name = `RELEASE-COMPARISON-${oldB}-vs-${newB}.md`;
     fs.copyFileSync(path.join(SEED_REPORTS, "RELEASE-COMPARISON-release-2026.11.1-vs-release-2026.11.2.md"), path.join(reportsDir, name));
   } else if (run.skillId === "release-readiness") {
-    const label = run.args.trim().replace(/\//g, "-");
+    const label = run.args.trim().split(/\s+/)[0].replace(/\//g, "-");
     name = `RELEASE-READINESS-${label}.md`;
     const text = fs
       .readFileSync(path.join(SEED_REPORTS, "RELEASE-READINESS-release-2026.11.2.md"), "utf8")
