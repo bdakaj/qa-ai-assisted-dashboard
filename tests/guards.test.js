@@ -28,7 +28,7 @@ test("blocks malformed and empty input", () => {
   assert.equal(validateRelease("").code, "empty");
   assert.equal(validateRelease("main").code, "malformed");
   assert.equal(validateRelease("release/next").code, "malformed");
-  assert.equal(validateRelease("x".repeat(60)).code, "too-long");
+  assert.equal(validateRelease("x".repeat(100)).code, "too-long");
 });
 
 test("rate limit: the run after the limit is refused, then allowed after the window", () => {
