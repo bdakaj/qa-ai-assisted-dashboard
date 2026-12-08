@@ -148,6 +148,7 @@ const SKILLS = [
 
 const SKILLS_BY_ID = new Map(SKILLS.map((s) => [s.id, s]));
 const runLimiter = guards.createRateLimiter({ max: CFG.maxRunsPerHour, windowMs: 60 * 60 * 1000 });
+guards.budgetArgs(CFG.maxBudgetUsd); // fail fast at startup on a missing or invalid spend limit
 const MODELS = ["opus", "sonnet", "haiku"];
 
 function skillForPrompt(prompt) {
@@ -1660,7 +1661,13 @@ const server = http.createServer(async (req, res) => {
       const slot = runLimiter.take();
       if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
 
-      const run = await startRun(skill, values, model);
+      let run;
+      try {
+        run = await startRun(skill, values, model);
+      } catch (err) {
+        runLimiter.release();
+        throw err;
+      }
       return sendJson(res, 201, { run: runSummary(run) });
     }
 

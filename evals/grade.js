@@ -71,7 +71,7 @@ function summaryValue(md, item) {
   const row = rows(section(md, "Summary")).find((r) => re.test(r.split("|")[1] || ""));
   if (!row) return null;
   const m = (row.split("|")[2] || "").match(/-?\d+/);
-  return m ? Number(m[0]) : 0;
+  return m ? Number(m[0]) : null;
 }
 
 function keysIn(text) {
@@ -81,7 +81,7 @@ function keysIn(text) {
 const extras = (md) => keysIn(section(md, "Extra regression"));
 
 /** A cell that says the key doesn't exist is a warning, not a use of the key. */
-const NOT_EXIST_RE = /(does not exist|doesn't exist|not in the (test case )?(index|catalogue)|no such (case|key))/i;
+const NOT_EXIST_RE = /(does ?n[o']t exist|not exist|(is ?n[o']t|is not|not) (in|found in) the (test case )?(index|catalogue|export)|no such (case|key))/i;
 
 /** Keys a section uses as tests: skips table cells (or lines) that say the key doesn't exist. */
 function usedKeys(text) {

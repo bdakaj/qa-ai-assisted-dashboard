@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { validateRelease, createRateLimiter, budgetArgs } = require("../lib/guards");
 
 test("accepts real release names", () => {
-  for (const r of ["release/2026.11.2", "2026.11.2", "release/2026.16", "release/2026.14.01"]) {
+  for (const r of ["release/2026.11.2", "2026.11.2", "release/2026.16", "release/2026.14.01", "release/2026.3.4.EU1", "release/2026.3.AM", "release/2026.3.4-hotfix"]) {
     assert.equal(validateRelease(r).ok, true, r);
   }
 });
@@ -44,8 +44,15 @@ test("rate limit: the run after the limit is refused, then allowed after the win
   assert.equal(limiter.take().ok, true);
 });
 
-test("spend limit becomes a CLI flag", () => {
+test("spend limit becomes a CLI flag; an invalid value is an error, never a silent no-cap", () => {
   assert.deepEqual(budgetArgs(3), ["--max-budget-usd", "3"]);
-  assert.deepEqual(budgetArgs(0), []);
-  assert.deepEqual(budgetArgs(undefined), []);
+  for (const bad of [0, -1, null, undefined, "", NaN, "abc"]) assert.throws(() => budgetArgs(bad), /Spend limit/);
+});
+
+test("rate limit: an invalid max is an error, and a released slot can be reused", () => {
+  for (const bad of [null, undefined, 0, NaN]) assert.throws(() => createRateLimiter({ max: bad, windowMs: 1000 }), /Rate limit/);
+  const limiter = createRateLimiter({ max: 1, windowMs: 1000, now: () => 0 });
+  assert.equal(limiter.take().ok, true);
+  limiter.release();
+  assert.equal(limiter.take().ok, true);
 });

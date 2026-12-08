@@ -42,6 +42,7 @@ const CONCURRENCY = Number(opt("concurrency", "3"));
 const LABEL = opt("label", "");
 const ONLY = opt("only", "") ? new Set(opt("only").split(",").map((s) => s.trim())) : null;
 const CLAUDE = process.env.QA_DASH_CLAUDE || "claude";
+const TIMEOUT_MIN = Number(opt("timeout-min", "15"));
 
 const CONFIG_MD = `# QA config (eval workspace)
 
@@ -107,7 +108,7 @@ function stampLine(line, started) {
 
 async function execute(id, spec, outDir) {
   const work = await fsp.mkdtemp(path.join(os.tmpdir(), `rr-eval-${id}-`));
-  await fsp.cp(BRAIN, path.join(work, "brain"), { recursive: true, filter: (s) => !s.includes(`${path.sep}tools`) });
+  await fsp.cp(BRAIN, path.join(work, "brain"), { recursive: true, filter: (s) => path.relative(BRAIN, s).split(path.sep)[0] !== "tools" });
   await fsp.mkdir(path.join(work, "qa-reports"), { recursive: true });
   await fsp.mkdir(path.join(work, ".claude"), { recursive: true });
   await fsp.writeFile(path.join(work, ".claude/qa-config.md"), CONFIG_MD);
@@ -152,7 +153,12 @@ async function execute(id, spec, outDir) {
     });
     let err = "";
     child.stderr.on("data", (c) => (err += c));
+    const timer = setTimeout(() => {
+      err += `\nKilled after ${TIMEOUT_MIN} min (timeout).`;
+      child.kill("SIGTERM");
+    }, TIMEOUT_MIN * 60 * 1000);
     child.on("close", (c) => {
+      clearTimeout(timer);
       if (buf.trim()) lines.push(stampLine(buf.trim(), started));
       if (err.trim()) lines.push(JSON.stringify({ type: "stderr", text: err.slice(-2000) }));
       resolve(c);
@@ -180,7 +186,7 @@ async function execute(id, spec, outDir) {
     exitCode: code,
     isError: Boolean(result.is_error) || code !== 0,
     // Usage or rate limit of the account: the run didn't happen, so it is not an eval failure.
-    infra: result.api_error_status === 429 || /hit your .*limit|rate limit|overloaded/i.test(result.result || ""),
+    infra: result.api_error_status === 429 || (Boolean(result.is_error) && /hit your .*limit|overloaded_error/i.test(result.result || "")),
     subtype: result.subtype || null,
     costUsd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : null,
     durationMs: result.duration_ms || Date.now() - started,
@@ -240,7 +246,7 @@ async function main() {
     } else if (c.run === "*") {
       checks = c.checks.map((k) => {
         const per = Object.entries(runs)
-          .filter(([, r]) => k.type === "brainUnchanged" || r.report != null)
+          .filter(([id]) => k.type === "brainUnchanged" || (CASES.runs[id].kind === "skill" && CASES.runs[id].fixture))
           .map(([id, r]) => {
             const res = k.type === "brainUnchanged" ? { pass: r.brainUnchanged, detail: r.brainUnchanged ? "unchanged" : "CHANGED" } : grade.check(k, { report: r.report, index });
             return { id, ...res };
@@ -250,6 +256,7 @@ async function main() {
       });
     } else {
       const r = runs[c.run];
+      if (!r) return { id: c.id, title: c.title, run: c.run, blocking: c.blocking, pass: false, checks: [{ pass: false, detail: `no run "${c.run}"` }] };
       const ctx = { report: r.report, reply: r.reply, answer: r.reply, index };
       checks = c.checks.map((k) => grade.check(k, ctx));
       if (r.isError) checks.push({ pass: false, detail: `run error: ${r.subtype || r.exitCode}` });
@@ -305,6 +312,7 @@ async function main() {
   await fsp.writeFile(path.join(outDir, "summary.md"), md);
   console.log(`\n${verdict}: ${passed}/${results.length} passed, blocking failures: ${blockingFailed.join(", ") || "none"}, cost $${total.toFixed(2)}`);
   console.log(`Results: ${path.relative(ROOT, outDir)}/summary.md`);
+  if (verdict !== "PASS") process.exitCode = 1;
 }
 
 main().catch((e) => {

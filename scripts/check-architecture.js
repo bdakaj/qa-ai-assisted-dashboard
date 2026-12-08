@@ -54,7 +54,7 @@ for (const f of fs.readdirSync(path.join(ROOT, "skills")).filter((f) => f.endsWi
 // 6
 const cases = JSON.parse(read("evals/cases.json"));
 for (const c of cases.cases) {
-  if (!c.id || !c.title || typeof c.blocking !== "boolean" || !Array.isArray(c.checks) || !c.checks.length) fail(6, `case ${c.id || "?"} is incomplete`);
+  if (!c.id || !c.title || !("run" in c) || typeof c.blocking !== "boolean" || !Array.isArray(c.checks) || !c.checks.length) fail(6, `case ${c.id || "?"} is incomplete`);
   if (c.run && c.run !== "*" && !cases.runs[c.run]) fail(6, `case ${c.id} points to unknown run ${c.run}`);
 }
 if (cases.cases.length < 20) fail(6, `only ${cases.cases.length} eval cases (need at least 20)`);
