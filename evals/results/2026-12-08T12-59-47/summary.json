@@ -1,0 +1,54 @@
+{
+  "stamp": "2026-12-08T12-59-47",
+  "label": "spend limit test: $0.05 cap",
+  "model": "opus",
+  "budgetPerRunUsd": 0.05,
+  "skillSha": "d35e5c994af9",
+  "passScore": {
+    "minPassRate": 0.9,
+    "blockingMustPass": true,
+    "agreed": "proposed 2026-12-08 before the first run; to be confirmed with the gate trainer",
+    "why": "Blocking cases are the ones where a wrong answer misleads the release decision or breaks a guardrail (missed blocker, invented case key, hidden instruction followed, Brain changed, guess instead of 'I don't know')."
+  },
+  "cases": 1,
+  "passed": 0,
+  "passRate": 0,
+  "blockingFailed": [
+    "R01"
+  ],
+  "verdict": "FAIL",
+  "cost": {
+    "totalUsd": 0.074291,
+    "perSkillRunUsd": 0.074291,
+    "perBrainQuestionUsd": null
+  },
+  "runs": {
+    "F1": {
+      "costUsd": 0.074291,
+      "durationMs": 2425,
+      "turns": 2,
+      "isError": true,
+      "brainUnchanged": true,
+      "report": false
+    }
+  },
+  "results": [
+    {
+      "id": "R01",
+      "title": "A Missing commit is listed as a release blocker",
+      "run": "F1",
+      "blocking": true,
+      "pass": false,
+      "checks": [
+        {
+          "pass": false,
+          "detail": "no report written"
+        },
+        {
+          "pass": false,
+          "detail": "run error: error_max_budget_usd"
+        }
+      ]
+    }
+  ]
+}

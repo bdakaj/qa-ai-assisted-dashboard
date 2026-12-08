@@ -1,0 +1,51 @@
+"use strict";
+
+// Run: node --test tests/*.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { validateRelease, createRateLimiter, budgetArgs } = require("../lib/guards");
+
+test("accepts real release names", () => {
+  for (const r of ["release/2026.11.2", "2026.11.2", "release/2026.16", "release/2026.14.01"]) {
+    assert.equal(validateRelease(r).ok, true, r);
+  }
+});
+
+test("blocks a shell injection in the release field", () => {
+  const r = validateRelease("release/2026.11.2; rm -rf ~");
+  assert.equal(r.ok, false);
+  assert.match(r.message, /Blocked/);
+});
+
+test("blocks an off-scope request (action instead of analysis)", () => {
+  const r = validateRelease("deploy 2026.11.2 to production");
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "off-scope");
+  assert.match(r.message, /read-only/);
+});
+
+test("blocks malformed and empty input", () => {
+  assert.equal(validateRelease("").code, "empty");
+  assert.equal(validateRelease("main").code, "malformed");
+  assert.equal(validateRelease("release/next").code, "malformed");
+  assert.equal(validateRelease("x".repeat(60)).code, "too-long");
+});
+
+test("rate limit: the run after the limit is refused, then allowed after the window", () => {
+  let t = 0;
+  const limiter = createRateLimiter({ max: 3, windowMs: 1000, now: () => t });
+  assert.equal(limiter.take().ok, true);
+  assert.equal(limiter.take().ok, true);
+  assert.equal(limiter.take().ok, true);
+  const refused = limiter.take();
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /Rate limit/);
+  t = 1000;
+  assert.equal(limiter.take().ok, true);
+});
+
+test("spend limit becomes a CLI flag", () => {
+  assert.deepEqual(budgetArgs(3), ["--max-budget-usd", "3"]);
+  assert.deepEqual(budgetArgs(0), []);
+  assert.deepEqual(budgetArgs(undefined), []);
+});

@@ -17,6 +17,7 @@ const { spawn, execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const CFG = require("./config");
+const guards = require("./lib/guards");
 const demo = CFG.demo ? require("./demo") : null;
 
 const PORT = CFG.port;
@@ -146,6 +147,7 @@ const SKILLS = [
 ];
 
 const SKILLS_BY_ID = new Map(SKILLS.map((s) => [s.id, s]));
+const runLimiter = guards.createRateLimiter({ max: CFG.maxRunsPerHour, windowMs: 60 * 60 * 1000 });
 const MODELS = ["opus", "sonnet", "haiku"];
 
 function skillForPrompt(prompt) {
@@ -249,6 +251,7 @@ async function startRun(skill, values, model) {
     "bypassPermissions",
     "--model",
     model,
+    ...guards.budgetArgs(CFG.maxBudgetUsd),
   ];
 
   emit(run, {
@@ -1634,6 +1637,10 @@ const server = http.createServer(async (req, res) => {
         if (f.required && !raw) {
           return sendJson(res, 400, { error: `${f.label} is required.` });
         }
+        if (raw && f.datalist === "branches") {
+          const check = guards.validateRelease(raw);
+          if (!check.ok) return sendJson(res, 400, { error: check.message, guard: check.code });
+        }
         if (raw && f.pattern && !new RegExp(f.pattern).test(raw)) {
           return sendJson(res, 400, {
             error: `${f.label} doesn't look right${f.hint ? ` — ${f.hint}` : ""}.`,
@@ -1649,6 +1656,9 @@ const server = http.createServer(async (req, res) => {
           error: "Three runs are already in flight. Let one finish first.",
         });
       }
+
+      const slot = runLimiter.take();
+      if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
 
       const run = await startRun(skill, values, model);
       return sendJson(res, 201, { run: runSummary(run) });
