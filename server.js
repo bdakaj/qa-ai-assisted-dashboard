@@ -2021,7 +2021,10 @@ const server = http.createServer(async (req, res) => {
 
     return serveStatic(req, res, p);
   } catch (err) {
-    return sendJson(res, 500, { error: String((err && err.message) || err) });
+    // Full error (with stack) goes to the server log only; the browser gets the message.
+    console.error(err);
+    const message = err instanceof Error ? err.message : "Internal error (see the server log).";
+    return sendJson(res, 500, { error: message });
   }
 });
 

@@ -24,7 +24,8 @@ const short = (s, n = 160) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n) + " …" : t;
 };
-const cell = (s) => short(s).replace(/\|/g, "\\|");
+// Escape backslashes first, then pipes, so a Markdown table cell can't be broken.
+const cell = (s) => short(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 const init = events.find((e) => e.type === "system" && e.subtype === "init") || {};
 const result = events.find((e) => e.type === "result") || {};

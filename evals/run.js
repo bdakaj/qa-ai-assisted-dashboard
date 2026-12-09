@@ -299,7 +299,7 @@ async function main() {
     "",
     "| Case | Blocking | Result | What was checked |",
     "|---|---|---|---|",
-    ...results.map((r) => `| ${r.id} | ${r.blocking ? "yes" : ""} | ${r.pass ? "pass" : "**FAIL**"} | ${r.title}. ${r.checks.map((k) => (k.pass ? "" : "✗ ") + k.detail).join("; ").replace(/\|/g, "\\|").replace(/\n/g, " ")} |`),
+    ...results.map((r) => `| ${r.id} | ${r.blocking ? "yes" : ""} | ${r.pass ? "pass" : "**FAIL**"} | ${r.title}. ${r.checks.map((k) => (k.pass ? "" : "✗ ") + k.detail).join("; ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ")} |`),
     "",
     "## Runs",
     "| Run | Cost | Time | Turns | Error | Brain unchanged |",
