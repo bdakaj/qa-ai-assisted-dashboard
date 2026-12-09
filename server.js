@@ -17,6 +17,7 @@ const { spawn, execFile } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const CFG = require("./config");
+const guards = require("./lib/guards");
 const demo = CFG.demo ? require("./demo") : null;
 
 const PORT = CFG.port;
@@ -93,10 +94,11 @@ const SKILLS = [
         required: true,
         pattern: "^[\\w./-]+$",
         datalist: "branches",
-        hint: "Required. Run Release Comparison for this release first.",
+        hint: "Required. If there's no Release Comparison report for it yet, that runs first and waits for your review.",
       },
     ],
-    buildArgs: (v) => v.newBranch.trim(),
+    // reportFile is set only by the server (the release-compare report you reviewed), never by the form.
+    buildArgs: (v) => (v.reportFile ? `${v.newBranch.trim()} ${v.reportFile}` : v.newBranch.trim()),
     reportFor: () => (name) => name.startsWith("RELEASE-READINESS-"),
   },
   {
@@ -146,6 +148,8 @@ const SKILLS = [
 ];
 
 const SKILLS_BY_ID = new Map(SKILLS.map((s) => [s.id, s]));
+const runLimiter = guards.createRateLimiter({ max: CFG.maxRunsPerHour, windowMs: 60 * 60 * 1000 });
+guards.budgetArgs(CFG.maxBudgetUsd); // fail fast at startup on a missing or invalid spend limit
 const MODELS = ["opus", "sonnet", "haiku"];
 
 function skillForPrompt(prompt) {
@@ -158,6 +162,68 @@ function skillForPrompt(prompt) {
 
 /** @type {Map<string, Run>} */
 const runs = new Map();
+
+/* ------------------------------------------------------------------ *
+ * Release Readiness → Release Comparison chain (with a review step)
+ *
+ * Release Readiness only reads a release-compare report. If none exists
+ * for the release, the server runs Release Comparison first. When it
+ * finishes, the chain waits ("awaiting-review") until the user has looked
+ * at the report and clicks "Run Release Readiness".
+ * ------------------------------------------------------------------ */
+
+const COMPARE_REPORT_RE = /^RELEASE-COMPARISON-[\w.-]+\.md$/;
+
+/** Report-name suffixes release-compare uses for a NEW branch (label, or full name with / → -). */
+function releaseSuffixes(branch) {
+  const b = String(branch || "").trim();
+  const label = b.replace(/^release\//, "");
+  return [...new Set([`-vs-${label}.md`, `-vs-${b.replace(/\//g, "-")}.md`])];
+}
+
+async function findCompareReport(branch) {
+  const suffixes = releaseSuffixes(branch);
+  const hits = [];
+  for (const [name, mtime] of await snapshotReports()) {
+    if (COMPARE_REPORT_RE.test(name) && suffixes.some((x) => name.endsWith(x))) hits.push({ name, mtime });
+  }
+  hits.sort((a, b) => b.mtime - a.mtime);
+  return hits.length ? hits[0].name : null;
+}
+
+/** Record a chain change: on the live stream if the run is open, else appended to its log. */
+function recordChain(run) {
+  const ev = { kind: "chain", chain: run.chain };
+  if (run.logStream) return emit(run, ev);
+  ev.seq = run.nextSeq++;
+  ev.at = Date.now();
+  run.events.push(ev);
+  try {
+    fs.appendFileSync(path.join(RUNS_DIR, `${run.id}.jsonl`), JSON.stringify(ev) + "\n");
+  } catch {
+    /* the in-memory state still holds */
+  }
+}
+
+/** Called as a chained Release Comparison ends: wait for review, or say why not. */
+function settleChain(run) {
+  if (!run.chain || run.chain.state !== "compare-running") return;
+  const suffixes = releaseSuffixes(run.chain.values.newBranch);
+  const report = (run.reports || []).find((n) => suffixes.some((x) => n.endsWith(x))) || null;
+  if (run.status === "done" && report) {
+    run.chain = { ...run.chain, state: "awaiting-review", report };
+  } else {
+    run.chain = {
+      ...run.chain,
+      state: "compare-failed",
+      reason:
+        run.status !== "done"
+          ? `Release Comparison ${run.status}; Release Readiness was not started.`
+          : `Release Comparison finished but wrote no report for ${run.chain.values.newBranch}; Release Readiness was not started.`,
+    };
+  }
+  recordChain(run);
+}
 
 function makeRun(skill, argString, model) {
   return {
@@ -228,9 +294,10 @@ function startDemoRun(run) {
   return run;
 }
 
-async function startRun(skill, values, model) {
+async function startRun(skill, values, model, chainFrom = null) {
   const argString = skill.buildArgs(values);
   const run = makeRun(skill, argString, model);
+  run.chainFrom = chainFrom;
   runs.set(run.id, run);
   run.logStream = fs.createWriteStream(path.join(RUNS_DIR, `${run.id}.jsonl`), {
     flags: "a",
@@ -249,6 +316,7 @@ async function startRun(skill, values, model) {
     "bypassPermissions",
     "--model",
     model,
+    ...guards.budgetArgs(CFG.maxBudgetUsd),
   ];
 
   emit(run, {
@@ -258,6 +326,7 @@ async function startRun(skill, values, model) {
     model,
     skillName: skill.name,
     at: run.startedAt,
+    chainFrom,
   });
   if (demo) return startDemoRun(run);
 
@@ -331,6 +400,7 @@ async function detectReports(run) {
 function finishRun(run) {
   if (run.endedAt) return;
   run.endedAt = Date.now();
+  settleChain(run);
   emit(run, {
     kind: "run-end",
     status: run.status,
@@ -527,6 +597,10 @@ function loadHistory() {
     run.events = [];
     const init = events.find((e) => e.kind === "init");
     if (init) run.sessionId = init.sessionId || null;
+    run.chainFrom = start.chainFrom || null;
+    const chainEvents = events.filter((e) => e.kind === "chain");
+    if (chainEvents.length) run.chain = chainEvents[chainEvents.length - 1].chain;
+    run.nextSeq = events.reduce((n, e) => Math.max(n, (e.seq || 0) + 1), 0);
 
     const end = events.find((e) => e.kind === "run-end");
     if (end) {
@@ -541,6 +615,9 @@ function loadHistory() {
       const last = events[events.length - 1];
       run.status = "interrupted";
       run.error = "The dashboard server stopped while this run was in progress.";
+      if (run.chain && run.chain.state === "compare-running") {
+        run.chain = { ...run.chain, state: "compare-failed", reason: "Release Comparison was interrupted; Release Readiness was not started." };
+      }
       run.endedAt = (last && last.at) || fs.statSync(full).mtimeMs;
     }
     runs.set(run.id, run);
@@ -1542,6 +1619,8 @@ function runSummary(run) {
     resultText: run.resultText,
     sessionId: run.sessionId,
     historic: run.historic,
+    chain: run.chain || null,
+    chainFrom: run.chainFrom || null,
   };
 }
 
@@ -1628,11 +1707,17 @@ const server = http.createServer(async (req, res) => {
       const skill = SKILLS_BY_ID.get(body.skillId);
       if (!skill) return sendJson(res, 400, { error: "Unknown skill." });
 
-      const values = body.values || {};
+      const given = body.values || {};
+      const values = {}; // only the skill's own fields: nothing else reaches buildArgs
+      for (const f of skill.fields) values[f.name] = given[f.name];
       for (const f of skill.fields) {
         const raw = values[f.name] == null ? "" : String(values[f.name]).trim();
         if (f.required && !raw) {
           return sendJson(res, 400, { error: `${f.label} is required.` });
+        }
+        if (raw && f.datalist === "branches") {
+          const check = guards.validateRelease(raw);
+          if (!check.ok) return sendJson(res, 400, { error: check.message, guard: check.code });
         }
         if (raw && f.pattern && !new RegExp(f.pattern).test(raw)) {
           return sendJson(res, 400, {
@@ -1650,7 +1735,37 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      const run = await startRun(skill, values, model);
+      // No release-compare report yet: run Release Comparison first, then wait for review.
+      let chainFor = null;
+      let runSkill = skill;
+      let runValues = values;
+      let runModel = model;
+      if (skill.id === "release-readiness" && !(await findCompareReport(values.newBranch))) {
+        chainFor = { next: "release-readiness", values: { newBranch: values.newBranch }, model };
+        runSkill = SKILLS_BY_ID.get("release-compare");
+        runValues = { newBranch: values.newBranch, oldBranch: "" };
+        runModel = runSkill.defaultModel;
+      }
+
+      const slot = runLimiter.take();
+      if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
+
+      let run;
+      try {
+        run = await startRun(runSkill, runValues, runModel);
+      } catch (err) {
+        runLimiter.release();
+        throw err;
+      }
+      if (chainFor) {
+        run.chain = { ...chainFor, state: "compare-running" };
+        recordChain(run);
+        return sendJson(res, 201, {
+          run: runSummary(run),
+          chained: true,
+          notice: `No Release Comparison report for ${values.newBranch} yet. Running Release Comparison first; you'll review it before Release Readiness starts.`,
+        });
+      }
       return sendJson(res, 201, { run: runSummary(run) });
     }
 
@@ -1713,6 +1828,39 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, err.status || 500, { error: err.message });
       }
+    }
+
+    m = p.match(/^\/api\/runs\/([\w-]+)\/continue$/);
+    if (req.method === "POST" && m) {
+      const run = runs.get(m[1]);
+      if (!run) return sendJson(res, 404, { error: "No such run." });
+      const chain = run.chain;
+      if (!chain || chain.state !== "awaiting-review") {
+        return sendJson(res, 409, { error: "This run isn't waiting for a review." });
+      }
+      if (!COMPARE_REPORT_RE.test(chain.report || "")) return sendJson(res, 409, { error: "No reviewed report." });
+      try {
+        await fsp.access(path.join(REPORTS_DIR, chain.report));
+      } catch {
+        return sendJson(res, 409, { error: `${chain.report} is no longer in qa-reports/.` });
+      }
+      const active = [...runs.values()].filter((r) => r.status === "running");
+      if (active.length >= 3) {
+        return sendJson(res, 429, { error: "Three runs are already in flight. Let one finish first." });
+      }
+      const slot = runLimiter.take();
+      if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
+      const next = SKILLS_BY_ID.get(chain.next);
+      let nextRun;
+      try {
+        nextRun = await startRun(next, { newBranch: chain.values.newBranch, reportFile: chain.report }, chain.model || next.defaultModel, run.id);
+      } catch (err) {
+        runLimiter.release();
+        throw err;
+      }
+      run.chain = { ...chain, state: "continued", nextRunId: nextRun.id };
+      recordChain(run);
+      return sendJson(res, 201, { run: runSummary(nextRun), from: runSummary(run) });
     }
 
     m = p.match(/^\/api\/runs\/([\w-]+)\/stop$/);
@@ -1873,7 +2021,10 @@ const server = http.createServer(async (req, res) => {
 
     return serveStatic(req, res, p);
   } catch (err) {
-    return sendJson(res, 500, { error: String((err && err.message) || err) });
+    // Full error (with stack) goes to the server log only; the browser gets the message.
+    console.error(err);
+    const message = err instanceof Error ? err.message : "Internal error (see the server log).";
+    return sendJson(res, 500, { error: message });
   }
 });
 

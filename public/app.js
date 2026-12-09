@@ -321,10 +321,11 @@ async function submitRun(skill, form, card) {
   btn.disabled = true;
   btn.textContent = "Starting…";
   try {
-    const { run } = await api("/api/runs", {
+    const { run, notice } = await api("/api/runs", {
       method: "POST",
       body: JSON.stringify({ skillId: skill.id, values, model }),
     });
+    if (notice) toast(notice, "ok");
     state.runs.set(run.id, run);
     attachRun(run.id);
     renderRunsStrip();
@@ -616,6 +617,11 @@ function handleEvent(runId, ev) {
     case "raw":
       return;
 
+    case "chain":
+      run.chain = ev.chain;
+      if (isActive && run.status !== "running") renderRunSummary(run);
+      return;
+
     case "run-end": {
       const wasRunning = run.status === "running";
       run.status = ev.status;
@@ -723,6 +729,72 @@ function renderRunSummary(run) {
     rt.innerHTML = renderMarkdown(run.resultText);
     box.appendChild(rt);
   }
+
+  renderChainBox(run, box);
+}
+
+/**
+ * Release Comparison started by Release Readiness: the review step.
+ * Release Readiness copies the report's bugs and blockers as they are,
+ * so the user checks the report before it runs.
+ */
+function renderChainBox(run, box) {
+  const c = run.chain;
+  if (!c && !run.chainFrom) return;
+  const wrap = el("div", "chain-box");
+  if (run.chainFrom) {
+    wrap.appendChild(el("div", "small dim", "Started after you reviewed the Release Comparison report."));
+    const back = el("button", "btn btn-ghost", "Open the Release Comparison run");
+    back.addEventListener("click", () => state.runs.has(run.chainFrom) && attachRun(run.chainFrom));
+    wrap.appendChild(back);
+    box.appendChild(wrap);
+    return;
+  }
+  const release = c.values && c.values.newBranch;
+  wrap.appendChild(el("h3", null, `Next: Release Readiness for ${release}`));
+  if (c.state === "awaiting-review") {
+    wrap.appendChild(
+      el(
+        "div",
+        "small",
+        "Review this report first. Release Readiness copies its bugs, blockers and risk areas as they are, so a mistake here becomes a mistake in the test path.",
+      ),
+    );
+    const links = el("div", "report-links");
+    const open = el("button", "btn btn-ghost", `Open ${c.report}`);
+    open.addEventListener("click", () => showReportsTab(c.report));
+    links.appendChild(open);
+    const go = el("button", "btn", "Reviewed: run Release Readiness");
+    go.addEventListener("click", () => continueChain(run, go));
+    links.appendChild(go);
+    wrap.appendChild(links);
+  } else if (c.state === "continued") {
+    wrap.appendChild(el("div", "small dim", "Release Readiness was started from this report."));
+    const open = el("button", "btn btn-ghost", "Open the Release Readiness run");
+    open.addEventListener("click", () => state.runs.has(c.nextRunId) && attachRun(c.nextRunId));
+    wrap.appendChild(open);
+  } else if (c.state === "compare-failed") {
+    wrap.appendChild(el("div", "small", c.reason || "Release Readiness was not started."));
+  } else {
+    wrap.appendChild(el("div", "small dim", "Waiting for Release Comparison to finish."));
+  }
+  box.appendChild(wrap);
+}
+
+async function continueChain(run, btn) {
+  btn.disabled = true;
+  btn.textContent = "Starting…";
+  try {
+    const { run: next, from } = await api(`/api/runs/${run.id}/continue`, { method: "POST" });
+    state.runs.set(from.id, { ...run, ...from });
+    state.runs.set(next.id, next);
+    attachRun(next.id);
+    renderRunsStrip();
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false;
+    btn.textContent = "Reviewed: run Release Readiness";
+  }
 }
 
 function renderRunsStrip() {
@@ -740,6 +812,7 @@ function renderRunsStrip() {
     const row = el("li", "run-row" + (run.id === state.activeRunId ? " is-active" : ""));
     row.appendChild(statusPill(run.status));
     row.appendChild(el("code", null, run.prompt));
+    if (run.chain && run.chain.state === "awaiting-review") row.appendChild(el("span", "pill pill-warn", "review"));
     row.appendChild(el("span", "dim small", fmtWhen(run.startedAt)));
     row.addEventListener("click", () => attachRun(run.id));
     list.appendChild(row);
