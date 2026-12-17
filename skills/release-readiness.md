@@ -27,8 +27,12 @@ You are the **Release Readiness Analyzer**. You turn a release-compare report in
 
 Find the report: `{REPORTS_DIR}/RELEASE-COMPARISON-*-vs-<NEW_LABEL>.md`. If there are several, use the one named in the arguments, otherwise the most recently modified. **If none exists, stop** and reply only: `No release-compare report for <NEW_LABEL>. Run /release-compare <NEW_LABEL> first.`
 
+Also look in `{REPORTS_DIR}/` for two optional files:
+- `CYCLE-PROGRESS-<NEW_LABEL>.md`: the test cycle results per area (a read-only export from the test management tool). If it's missing, cycle progress is "not available".
+- `RELEASE-READINESS-<NEW_LABEL>.md`: your **previous report** for this release. If it exists, this run is a **rerun** (Method step 9). Read it before you overwrite it.
+
 Read, in this order:
-1. The release-compare report (all of it).
+1. The release-compare report (all of it), and the two optional files above if they exist.
 2. `{BRAIN_DIR}/README.md`, `{BRAIN_DIR}/lessons-learned.md`, `{BRAIN_DIR}/areas-and-combinations.md`, `{BRAIN_DIR}/customer-setups.md`.
 3. `{BRAIN_DIR}/test-cases-index-1.md` and `{BRAIN_DIR}/test-cases-index-2.md` (one Read each; together they list every case).
 4. Full steps from `{BRAIN_DIR}/test-cases.md` only for cases you're considering (Grep by key).
@@ -43,6 +47,9 @@ Read, in this order:
 6. **Gaps.** A risky change or combination with no fitting case is a gap. Propose one new test case for each: title, short steps and the expected result.
 7. **Lessons check.** For backend-only or frontend-only changes among the risky ones, say whether the other side's use of the change is covered.
 
+8. **Release health.** One row per area this release touches (from What ships and the risky changes), highest risk first. Risk is the release-compare level (HIGH / MEDIUM / LOW). Critical changes: the tickets and bugs behind the risk, in a few words. Focus: what to test first in that area. Cycle progress: copy passed / failed / not run for that area from the cycle progress file and name its failed cases; if there is no file, or the area isn't in it, write "not available". Never invent numbers. Above the table, one verdict line from the blockers and bugs: **Go**, **Go after** <what>, or **No-go until** <what>.
+9. **Rerun after fixes** (only if a previous report exists). Compare the previous report with the new release-compare report. Every bug or blocker in the previous report that is gone now (fixed, merged, or its fix came in as a cherry-pick after the cut) gets a row in Focus rerun: the fix (ticket, commit), the cases to rerun (the previous report's "Verify after fix" cases plus cases for what the fix itself changed) and the combinations. Say plainly that the rest of the test path does **not** need a full rerun: only the focus cases, the smoke set, and anything new since the previous report. All counts and the other sections come from the **new** release-compare report, never from the previous report.
+
 ## Report
 
 Write to `{REPORTS_DIR}/RELEASE-READINESS-<NEW_LABEL>.md`:
@@ -52,6 +59,20 @@ Write to `{REPORTS_DIR}/RELEASE-READINESS-<NEW_LABEL>.md`:
 
 Based on: <release-compare report file> · Brain: test cases exported <date from test-cases.md> · Generated <today>
 ```
+
+### 0. Release health
+Verdict: **Go** / **Go after** <what> / **No-go until** <what>
+
+| Area | Risk | Critical changes | Focus | Cycle progress (passed / failed / not run) |
+|---|---|---|---|---|
+
+### 0b. Focus rerun after fixes
+Only on a rerun (a previous report existed); otherwise leave this section out.
+
+| Fixed item | Fix (ticket, commit) | Rerun these cases | Combinations | Source |
+|---|---|---|---|---|
+
+Then one line: the rest of the test path doesn't need a full rerun (only these cases, the smoke set, and anything new since the previous report).
 
 ### 1. Summary
 | Item | Count |

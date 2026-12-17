@@ -36,6 +36,10 @@ const DEFAULTS = {
   regressionLabel: "Regression",
   /** Optional smoke cycle a new test case can also be added to */
   smokeCycle: null, // e.g. { "key": "PROJ-R1", "name": "Smoke / Critical Paths", "limit": 50 }
+  /** Zephyr cycles whose results feed Release Readiness's "Release health" (read-only; needs ZEPHYR_TOKEN) */
+  releaseCycles: [], // e.g. ["PROJ-R1", "PROJ-R2"]
+  /** The Brain folder (its test case index maps each case to an area) */
+  brainDir: null, // defaults to <workspaceRoot>/brain
   /** Feature words per cycle name fragment, used to suggest a cycle */
   cycleHints: null,
   claudeBin: "claude",
@@ -70,6 +74,7 @@ function load() {
 
   cfg.reportsDir = cfg.reportsDir || path.join(cfg.workspaceRoot, "qa-reports");
   cfg.releaseRepo = cfg.releaseRepo || cfg.workspaceRoot;
+  cfg.brainDir = cfg.brainDir || path.join(cfg.workspaceRoot, "brain");
   cfg.testcaseScript = cfg.testcaseScript || path.join(cfg.workspaceRoot, ".claude/scripts/qa_testcase.py");
   cfg.claudeBin = process.env.QA_DASH_CLAUDE || cfg.claudeBin;
   cfg.jiraBin = process.env.QA_DASH_JIRA || cfg.jiraBin;
