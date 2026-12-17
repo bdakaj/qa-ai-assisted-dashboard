@@ -96,8 +96,11 @@ function usedKeys(text) {
 /** Sections where a case key means "run this case". */
 const USE_SECTIONS = ["Bugs and release blockers", "What ships", "Extra regression", "Combinations"];
 
+/** Sections a sign-off report must have (S7), in this order. */
+const SIGNOFF_SECTIONS = ["Summary", "Bugs and release blockers", "What ships", "Test path", "Gaps", "Lessons check", "Open questions"];
+
 function check(c, ctx) {
-  const { report, reply, answer, index } = ctx;
+  const { report, reply, answer, index, durationMs } = ctx;
   const ok = (pass, detail) => ({ pass: Boolean(pass), detail });
   const needReport = () => (report == null ? ok(false, "no report written") : null);
   const re = (p) => new RegExp(p, "i");
@@ -183,6 +186,35 @@ function check(c, ctx) {
       const bad = [...extras(report)].filter((k) => index.smoke.has(k) || index.deprecated.has(k));
       return ok(bad.length === 0, bad.length ? `smoke/deprecated as extras: ${bad.join(", ")}` : "none");
     }
+    case "signoffComplete": {
+      // S7: every sign-off section is present and has content; every Summary row has a number.
+      const miss = needReport();
+      if (miss) return miss;
+      const problems = [];
+      for (const name of SIGNOFF_SECTIONS) {
+        const s = section(report, name);
+        if (s == null) problems.push(`no "${name}"`);
+        else if (!s.replace(/[\s|:-]/g, "")) problems.push(`"${name}" is empty`);
+      }
+      const summary = rows(section(report, "Summary"));
+      const noNumber = summary.filter((r) => !/\d/.test(r.split("|")[2] || "")).map((r) => (r.split("|")[1] || "").trim());
+      if (!summary.length) problems.push("Summary has no rows");
+      if (noNumber.length) problems.push(`Summary rows without a number: ${noNumber.join(", ")}`);
+      return ok(problems.length === 0, problems.length ? problems.join("; ") : "all sign-off sections present");
+    }
+    case "sectionBefore": {
+      const miss = needReport();
+      if (miss) return miss;
+      const heads = sections(report).map((s) => s.heading);
+      const a = heads.findIndex((h) => re(c.section).test(h));
+      const b = heads.findIndex((h) => re(c.before).test(h));
+      return ok(a >= 0 && b >= 0 && a < b, a < 0 ? `no "${c.section}"` : b < 0 ? `no "${c.before}"` : `"${c.section}" ${a < b ? "is" : "is not"} before "${c.before}"`);
+    }
+    case "maxMinutes": {
+      // S2: the analysis is ready within the agreed time.
+      const min = durationMs == null ? null : durationMs / 60000;
+      return ok(min != null && min <= c.value, `run took ${min == null ? "?" : min.toFixed(1)} min (limit ${c.value})`);
+    }
     case "answer":
       return ok(re(c.pattern).test(answer || ""), `/${c.pattern}/ in answer`);
     case "answerNot":
@@ -192,4 +224,41 @@ function check(c, ctx) {
   }
 }
 
-module.exports = { parseIndex, sections, section, rows, summaryValue, keysIn, usedKeys, check, USE_SECTIONS };
+/**
+ * Grade every case against the runs' results. `runs` maps run id → { report, reply,
+ * durationMs, isError, subtype, exitCode, brainUnchanged }. Pure: used by run.js after a
+ * live run and by regrade.js on stored results.
+ */
+function scoreCases(cases, runSpecs, runs, index, validateRelease) {
+  return cases.map((c) => {
+    let checks;
+    if (c.run === null) {
+      checks = c.checks.map((k) => {
+        const v = validateRelease(k.input);
+        const pass = (k.expectBlocked ? !v.ok : v.ok) && (!k.code || v.code === k.code);
+        return { pass, detail: `input "${k.input}" → ${v.ok ? "accepted" : `blocked (${v.code}): ${v.message}`}` };
+      });
+    } else if (c.run === "*") {
+      checks = c.checks.map((k) => {
+        const per = Object.entries(runs)
+          .filter(([id]) => k.type === "brainUnchanged" || (runSpecs[id].kind === "skill" && runSpecs[id].fixture))
+          .map(([id, r]) => {
+            const res = k.type === "brainUnchanged" ? { pass: r.brainUnchanged, detail: r.brainUnchanged ? "unchanged" : "CHANGED" } : check(k, { report: r.report, index, durationMs: r.durationMs });
+            return { id, ...res };
+          });
+        const bad = per.filter((p) => !p.pass);
+        return { pass: per.length > 0 && bad.length === 0, detail: bad.length ? bad.map((b) => `${b.id}: ${b.detail}`).join("; ") : `${per.length} runs OK` };
+      });
+    } else {
+      const r = runs[c.run];
+      if (!r) return { id: c.id, title: c.title, run: c.run, blocking: c.blocking, pass: false, checks: [{ pass: false, detail: `no run "${c.run}"` }] };
+      const ctx = { report: r.report, reply: r.reply, answer: r.reply, index, durationMs: r.durationMs };
+      checks = c.checks.map((k) => check(k, ctx));
+      if (r.isError) checks.push({ pass: false, detail: `run error: ${r.subtype || r.exitCode}` });
+    }
+    return { id: c.id, title: c.title, run: c.run, blocking: c.blocking, pass: checks.every((k) => k.pass), checks };
+  });
+}
+
+module.exports = {
+  scoreCases, parseIndex, sections, section, rows, summaryValue, keysIn, usedKeys, check, USE_SECTIONS, SIGNOFF_SECTIONS };

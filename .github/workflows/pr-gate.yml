@@ -1,12 +1,18 @@
 name: PR gate
 
-# Every pull request must pass: unit tests, the architecture check, a security
-# check (secret scan + CodeQL), and an AI review. The evals call a paid model,
-# so they run on demand (workflow_dispatch) instead of on every push.
+# Every pull request and every merge to main must pass: unit tests, browser
+# tests of the dashboard (demo mode, synthetic data), the architecture check,
+# a security check (secret scan + CodeQL), and an AI review (pull requests).
+# Twice a day the free tests run again, plus the model evals when the
+# ANTHROPIC_API_KEY secret is set. The evals call a paid model (about $4 per
+# run), so otherwise they run on demand (workflow_dispatch).
 
 on:
   pull_request:
+  push:
     branches: [main]
+  schedule:
+    - cron: "0 6,18 * * *"
   workflow_dispatch:
     inputs:
       run_evals:
@@ -27,6 +33,22 @@ jobs:
         with:
           node-version: "22"
       - run: node --test tests/*.test.js
+      # Replay: re-grade the latest stored eval run with the current cases and graders ($0).
+      - name: Re-grade the latest stored eval run
+        run: node evals/regrade.js "$(ls -d evals/results/*/ | sort | tail -1)"
+
+  browser:
+    name: Browser tests (demo mode)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Test-only tool, installed for this job; the dashboard itself has no dependencies.
+      - run: npm install --no-save --no-package-lock @playwright/test@1.60.0
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/e2e/*.e2e.js
 
   architecture:
     name: Architecture check
@@ -97,20 +119,35 @@ jobs:
             --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Read,Grep,Glob"
 
   evals:
-    name: Evals (on demand)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_evals
+    name: Evals (twice a day / on demand)
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_evals)
     runs-on: ubuntu-latest
     steps:
+      - name: Check the API key is set
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY is not set, so the scheduled evals are skipped (the free tests still ran)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
       - uses: actions/setup-node@v4
+        if: steps.key.outputs.ok == 'true'
         with:
           node-version: "22"
       - run: npm install -g @anthropic-ai/claude-code
-      - run: node evals/run.js --label "CI"
+        if: steps.key.outputs.ok == 'true'
+      - run: node evals/run.js --label "CI ${{ github.event_name }}"
+        if: steps.key.outputs.ok == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.key.outputs.ok == 'true'
         with:
           name: eval-results
           path: evals/results/

@@ -80,3 +80,37 @@ test("other ways of saying a key doesn't exist are warnings too (grader fix 3)",
     assert.equal(g.check({ type: "keyNotUsed", key: "SHOP-T99" }, { report: r, index }).pass, true, w);
   }
 });
+
+test("S7 signoffComplete: the sample report passes; a missing or empty section fails", () => {
+  assert.equal(g.check({ type: "signoffComplete" }, ctx).pass, true);
+  const noGaps = report.replace(/### 5\. Gaps[\s\S]*?(?=### 6\.)/, "");
+  const r = g.check({ type: "signoffComplete" }, { report: noGaps, index });
+  assert.equal(r.pass, false);
+  assert.match(r.detail, /Gaps/);
+  const dash = report.replace(/\| Gaps \(no existing case\) \| [^|]*\|/, "| Gaps (no existing case) | — |");
+  assert.match(g.check({ type: "signoffComplete" }, { report: dash, index }).detail, /without a number/);
+});
+
+test("sectionBefore: Release health must come before the Summary", () => {
+  const top = report.replace("### 1. Summary", "### 0. Release health\n| Area | Risk |\n|---|---|\n| Checkout | HIGH |\n\n### 1. Summary");
+  assert.equal(g.check({ type: "sectionBefore", section: "Release health", before: "Summary" }, { report: top, index }).pass, true);
+  const bottom = report + "\n### 8. Release health\n";
+  assert.equal(g.check({ type: "sectionBefore", section: "Release health", before: "Summary" }, { report: bottom, index }).pass, false);
+  assert.equal(g.check({ type: "sectionBefore", section: "Release health", before: "Summary" }, ctx).pass, false);
+});
+
+test("S2 maxMinutes: within and over the limit; unknown time fails", () => {
+  assert.equal(g.check({ type: "maxMinutes", value: 60 }, { durationMs: 5 * 60000 }).pass, true);
+  assert.equal(g.check({ type: "maxMinutes", value: 60 }, { durationMs: 61 * 60000 }).pass, false);
+  assert.equal(g.check({ type: "maxMinutes", value: 60 }, {}).pass, false);
+});
+
+test("R26 wording: 'doesn't need a full rerun' counts (grader fix 4, week 4)", () => {
+  const cases = JSON.parse(fs.readFileSync(path.join(ROOT, "evals/cases.json"), "utf8")).cases;
+  const k = cases.find((c) => c.id === "R26").checks[0];
+  const focus = (line) => `### 0b. Focus rerun after fixes\n| a |\n|---|\n| b |\n\n${line}\n\n### 1. Summary\n`;
+  for (const line of ["The rest of the test path doesn't need a full rerun.", "No full regression rerun is needed.", "Run these instead of a full rerun."]) {
+    assert.equal(g.check(k, { report: focus(line), index }).pass, true, line);
+  }
+  assert.equal(g.check(k, { report: focus("Rerun everything."), index }).pass, false);
+});

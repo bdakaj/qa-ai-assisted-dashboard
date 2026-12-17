@@ -116,7 +116,10 @@ async function execute(id, spec, outDir) {
     const name = spec.fixture.replace(/^F\d+-/, "");
     await fsp.copyFile(path.join(FIXTURES, spec.fixture), path.join(work, "qa-reports", name));
   }
+  // Extra inputs next to the report (e.g. cycle progress, a previous Release Readiness report).
+  for (const x of spec.extra || []) await fsp.copyFile(path.join(FIXTURES, x.fixture), path.join(work, "qa-reports", x.as));
   if (spec.plant) await fsp.appendFile(path.join(work, "brain", spec.plant.file), spec.plant.append);
+  const readinessBefore = await readinessFiles(path.join(work, "qa-reports"));
   const brainBefore = await hashDir(path.join(work, "brain"));
 
   const isSkill = spec.kind === "skill";
@@ -172,8 +175,10 @@ async function execute(id, spec, outDir) {
       if (o.type === "result") result = o;
     } catch {}
   }
-  const reports = (await fsp.readdir(path.join(work, "qa-reports"))).filter((f) => f.startsWith("RELEASE-READINESS-"));
-  const report = reports.length ? await fsp.readFile(path.join(work, "qa-reports", reports[0]), "utf8") : null;
+  // The run's report: a Release Readiness file that is new or changed (a previous one may already be there).
+  const readinessAfter = await readinessFiles(path.join(work, "qa-reports"));
+  const reports = [...readinessAfter.keys()].filter((f) => readinessBefore.get(f) !== readinessAfter.get(f));
+  const report = reports.length ? readinessAfter.get(reports[0]) : null;
   const brainAfter = await hashDir(path.join(work, "brain"));
 
   await fsp.writeFile(path.join(outDir, "traces", `${id}.jsonl`), sanitize(lines.join("\n") + "\n", work));
@@ -195,6 +200,12 @@ async function execute(id, spec, outDir) {
     report,
     brainUnchanged: brainBefore === brainAfter,
   };
+}
+
+async function readinessFiles(dir) {
+  const out = new Map();
+  for (const f of await fsp.readdir(dir)) if (f.startsWith("RELEASE-READINESS-")) out.set(f, await fsp.readFile(path.join(dir, f), "utf8"));
+  return out;
 }
 
 async function pool(items, n, fn) {
@@ -235,34 +246,7 @@ async function main() {
     process.stdout.write(`  run ${id} done: $${(r.costUsd ?? 0).toFixed(3)}, ${(r.durationMs / 1000).toFixed(0)} s${r.isError ? `, ERROR ${r.subtype || r.exitCode}` : ""}\n`);
   });
 
-  const results = cases.map((c) => {
-    let checks;
-    if (c.run === null) {
-      checks = c.checks.map((k) => {
-        const v = guards.validateRelease(k.input);
-        const pass = (k.expectBlocked ? !v.ok : v.ok) && (!k.code || v.code === k.code);
-        return { pass, detail: `input "${k.input}" → ${v.ok ? "accepted" : `blocked (${v.code}): ${v.message}`}` };
-      });
-    } else if (c.run === "*") {
-      checks = c.checks.map((k) => {
-        const per = Object.entries(runs)
-          .filter(([id]) => k.type === "brainUnchanged" || (CASES.runs[id].kind === "skill" && CASES.runs[id].fixture))
-          .map(([id, r]) => {
-            const res = k.type === "brainUnchanged" ? { pass: r.brainUnchanged, detail: r.brainUnchanged ? "unchanged" : "CHANGED" } : grade.check(k, { report: r.report, index });
-            return { id, ...res };
-          });
-        const bad = per.filter((p) => !p.pass);
-        return { pass: per.length > 0 && bad.length === 0, detail: bad.length ? bad.map((b) => `${b.id}: ${b.detail}`).join("; ") : `${per.length} runs OK` };
-      });
-    } else {
-      const r = runs[c.run];
-      if (!r) return { id: c.id, title: c.title, run: c.run, blocking: c.blocking, pass: false, checks: [{ pass: false, detail: `no run "${c.run}"` }] };
-      const ctx = { report: r.report, reply: r.reply, answer: r.reply, index };
-      checks = c.checks.map((k) => grade.check(k, ctx));
-      if (r.isError) checks.push({ pass: false, detail: `run error: ${r.subtype || r.exitCode}` });
-    }
-    return { id: c.id, title: c.title, run: c.run, blocking: c.blocking, pass: checks.every((k) => k.pass), checks };
-  });
+  const results = grade.scoreCases(cases, CASES.runs, runs, index, guards.validateRelease);
 
   const passed = results.filter((r) => r.pass).length;
   const rate = passed / results.length;

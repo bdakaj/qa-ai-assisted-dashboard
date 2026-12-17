@@ -287,6 +287,24 @@ async function snapshotReports() {
   }
 }
 
+/**
+ * Before Release Readiness: export the test cycle results per area (read-only) to
+ * <reports>/CYCLE-PROGRESS-<release>.md for the report's "Release health" section.
+ * Skipped in demo mode, without configured cycles or without ZEPHYR_TOKEN; the skill
+ * then says cycle progress is not available.
+ */
+function exportCycleProgress(release) {
+  const cycles = (CFG.releaseCycles || []).filter((c) => /^[A-Z][A-Z0-9]*-R\d+$/.test(c));
+  if (demo || !cycles.length || !process.env.ZEPHYR_TOKEN) return Promise.resolve(null);
+  const label = String(release).trim().replace(/^release\//, "");
+  if (!/^[\w.-]+$/.test(label)) return Promise.resolve(null);
+  const argv = [path.join(__dirname, "scripts/cycle-progress.js"), "--release", label, "--project", PROJECT_KEY, "--brain", CFG.brainDir, "--out", REPORTS_DIR];
+  for (const c of cycles) argv.push("--cycle", c);
+  return new Promise((resolve) => {
+    execFile(process.execPath, argv, { timeout: 60_000 }, (err, stdout) => resolve(err ? null : path.basename(stdout.trim())));
+  });
+}
+
 /** Demo mode: same registry, events and history, but a scripted run instead of the CLI. */
 function startDemoRun(run) {
   run._reportsBefore = new Map();
@@ -295,6 +313,7 @@ function startDemoRun(run) {
 }
 
 async function startRun(skill, values, model, chainFrom = null) {
+  const cycleFile = skill.id === "release-readiness" ? await exportCycleProgress(values.newBranch) : null;
   const argString = skill.buildArgs(values);
   const run = makeRun(skill, argString, model);
   run.chainFrom = chainFrom;
@@ -328,6 +347,9 @@ async function startRun(skill, values, model, chainFrom = null) {
     at: run.startedAt,
     chainFrom,
   });
+  if (skill.id === "release-readiness" && !demo) {
+    emit(run, { kind: "notice", text: cycleFile ? `Cycle progress exported: ${cycleFile}` : "No cycle progress exported (no release cycles configured, or no ZEPHYR_TOKEN); Release health will say it isn't available." });
+  }
   if (demo) return startDemoRun(run);
 
   // No shell: argv array, so ticket/branch strings can never be interpreted.
