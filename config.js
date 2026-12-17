@@ -41,6 +41,10 @@ const DEFAULTS = {
   claudeBin: "claude",
   jiraBin: "jira",
   pythonBin: "python3",
+  /** Spend limit per run in USD; the Claude CLI stops a run that reaches it */
+  maxBudgetUsd: 3,
+  /** Rate limit: at most this many runs started per hour */
+  maxRunsPerHour: 12,
 };
 
 function load() {
