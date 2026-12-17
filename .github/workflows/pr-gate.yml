@@ -39,7 +39,8 @@ jobs:
 
   browser:
     name: Browser tests (demo mode)
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.60 doesn't support Ubuntu 26.04 (ubuntu-latest) yet.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
