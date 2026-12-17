@@ -65,7 +65,7 @@ The skills are Claude Code custom commands that read the live codebase. They liv
 - **Jira:** the ticket list uses `jira issue list --raw` (JSON, because the plain output shifts columns). Notifications and ticket details use the Jira REST API. Status changes are re-validated on the server and refused when Jira needs a form.
 - **Limits:** at most 3 concurrent runs, and one test case create per ticket at a time (double-click safe).
 - **Release health:** before Release Readiness runs, `scripts/cycle-progress.js` exports the test cycle results per area from Zephyr (GET requests only) when `releaseCycles` and `ZEPHYR_TOKEN` are set. The report then opens with a Release health table by area: risk, critical changes, focus, and passed / failed / not run.
-- **Tests:** unit tests (`node --test tests/*.test.js`), browser tests of the dashboard in demo mode (`tests/e2e/`, Playwright), the architecture check and the [evals](evals/) run in GitHub Actions on every pull request, on every merge to main and twice a day.
+- **Tests:** unit tests (`node --test tests/*.test.js`), browser tests of the dashboard in demo mode (`tests/e2e/`, Playwright), the architecture check and the [evals](evals/) run in GitHub Actions on every pull request and every merge to main; the evals run on demand.
 
 ## Use it for real
 

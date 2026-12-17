@@ -3,16 +3,13 @@ name: PR gate
 # Every pull request and every merge to main must pass: unit tests, browser
 # tests of the dashboard (demo mode, synthetic data), the architecture check,
 # a security check (secret scan + CodeQL), and an AI review (pull requests).
-# Twice a day the free tests run again, plus the model evals when the
-# ANTHROPIC_API_KEY secret is set. The evals call a paid model (about $4 per
-# run), so otherwise they run on demand (workflow_dispatch).
+# Nothing runs on a schedule. The evals call a paid model (about $4 per run),
+# so they run only on demand (workflow_dispatch with run_evals).
 
 on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: "0 6,18 * * *"
   workflow_dispatch:
     inputs:
       run_evals:
@@ -120,8 +117,8 @@ jobs:
             --allowedTools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Read,Grep,Glob"
 
   evals:
-    name: Evals (twice a day / on demand)
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_evals)
+    name: Evals (on demand)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_evals
     runs-on: ubuntu-latest
     steps:
       - name: Check the API key is set
@@ -130,7 +127,7 @@ jobs:
           KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::notice::ANTHROPIC_API_KEY is not set, so the scheduled evals are skipped (the free tests still ran)."
+            echo "::notice::ANTHROPIC_API_KEY is not set, so the evals can't run."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"

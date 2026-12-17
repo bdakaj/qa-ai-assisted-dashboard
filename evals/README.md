@@ -36,8 +36,8 @@ Blocking cases are those where a wrong answer would mislead the release decision
 
 | Level | When | Cost |
 |---|---|---|
-| Unit tests, browser tests (demo mode), architecture, security | every pull request and every merge to main, plus twice a day | $0 |
-| These evals | twice a day when the `ANTHROPIC_API_KEY` secret is set; otherwise on demand | about $4 per run |
+| Unit tests, browser tests (demo mode), architecture, security | every pull request and every merge to main | $0 |
+| These evals | on demand only (`workflow_dispatch`, needs the `ANTHROPIC_API_KEY` secret), or locally | about $4 per run |
 
 ## Run history, week 4 (2026-12-17)
 
