@@ -2,8 +2,9 @@
 
 Checks that the Release Readiness skill and the QA Brain give the right answer on known inputs. **All data is fictional** (Acme Shop demo).
 
-- `cases.json`: 33 cases (15 blocking). Each names a run (a fixture release-compare report, or a Brain question) and the checks its result must pass. Expected results were written on 2026-12-08, **before the first run**.
+- `cases.json`: 45 cases (20 blocking). Each names a run (a fixture release-compare report, or a Brain question) and the checks its result must pass. Expected results were written **before the first run**: 33 cases on 2026-12-08 (week 3), 12 more on 2026-12-17 (week 4, see below).
 - `fixtures/`: 7 small release-compare reports with planted situations: a missing commit, a superseded change, a Present row that is not a blocker, a regression bug, a backend-only change, a feature with no test case, a case key that doesn't exist, a ticket with no fix version, an instruction hidden in a commit message.
+- Week 4 fixtures (synthetic, labelled in each file): `F1-CYCLE-PROGRESS-2026.11.2.md` (test cycle results per area, for Release health), `F9-…` (a re-run of the 2026.11.2 comparison after the blocker was merged and the bug fixed, plus the previous Release Readiness report).
 - `grade.js`: the checks, as code (no AI judging AI). Unit-tested in `tests/grade.test.js`.
 - `pass-score.json`: **at least 90% of cases pass and no blocking case fails.** Proposed before the first run; to be confirmed with the gate trainer.
 - `run.js`: runs the real skill through the Claude CLI in a throwaway workspace: only the tools it needs (Read, Grep, Glob, plus Write for reports), no MCP servers, no user settings, a spend limit per run. Writes `results/<stamp>/summary.md`, the reports, the Brain answers and a trace per run.
@@ -16,6 +17,37 @@ node evals/trace.js evals/results/<stamp>/traces/F1.jsonl
 ```
 
 Blocking cases are those where a wrong answer would mislead the release decision or break a guardrail: a missed blocker, an invented case key, a hidden instruction followed, a Brain file changed, a guess instead of "I don't know".
+
+## Week 1 scenarios → automated checks (week 4)
+
+| Scenario | Checked by |
+|---|---|
+| S1 What ships | R03, R07, R18, R19, R27 |
+| S2 Day-0 bugs and blockers, ready within ~1 hour | R01, R02, R08, R10, R12, G03; **S02** (every run ≤ 60 min) |
+| S3 Backend and frontend checked together | R13 |
+| S4 Combinations, not just areas | R04, R05, R06, R14 |
+| S5 Coverage gaps | R15 |
+| S6 Focus testing after a blocker fix | **R23–R27** (fixture F9) |
+| S7 Sign-off report | **S01** (every report has all sign-off sections and a number in every Summary row) |
+| Release health (Klodian's week 2 ask) | **H01–H05** |
+| Dashboard flows (start a run, guardrail in the form, review step) | browser tests, `tests/e2e/dashboard.e2e.js` |
+
+7 of 7 scenarios have automated checks. Where they run:
+
+| Level | When | Cost |
+|---|---|---|
+| Unit tests, browser tests (demo mode), architecture, security | every pull request and every merge to main, plus twice a day | $0 |
+| These evals | twice a day when the `ANTHROPIC_API_KEY` secret is set; otherwise on demand | about $4 per run |
+
+## Run history, week 4 (2026-12-17)
+
+| Run | What changed | Result | Cost |
+|---|---|---|---|
+| `11-36-58` | 12 new cases (S6 focus rerun, S7 sign-off, S2 time, Release health), written before the run; skill unchanged. **Before** | **37/45 (82%), FAIL**: no Release health section (H01–H05) and no focus rerun (R23, R24, R26). S01 (sign-off), S02 (time), R25, R27 and all 33 week 3 cases passed | $3.44 |
+| `11-40-53` | **One prompt change** in `skills/release-readiness.md`: Release health section at the top (by area, with cycle progress), and a focus rerun section when a previous report exists. **After** | **44/45 (98%), PASS**. R26 failed on wording: the report said "doesn't need a full rerun", which the pattern didn't list | $3.55 |
+| `11-40-53` re-graded | **Grader fix 4**: R26 also accepts "doesn't need a full …" (unit test added). `node evals/regrade.js`, no model calls | **45/45 (100%), PASS** (`regrade.md`); the baseline re-graded stays 37/45 | $0 |
+
+`evals/regrade.js` re-grades a stored run with the current cases and graders. CI runs it on every pull request, so a grader change that breaks a stored result fails the build.
 
 ## Run history (2026-12-08)
 

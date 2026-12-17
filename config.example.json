@@ -9,6 +9,8 @@
   "testcaseScript": "/path/to/your/workspace/.claude/scripts/qa_testcase.py",
   "regressionLabel": "Regression",
   "smokeCycle": { "key": "PROJ-R1", "name": "Smoke / Critical Paths", "limit": 50 },
+  "releaseCycles": ["PROJ-R1"],
+  "brainDir": "/path/to/your/workspace/brain",
   "cycleHints": {
     "Checkout": ["cart", "checkout", "payment"],
     "Login": ["login", "password", "sso"]
