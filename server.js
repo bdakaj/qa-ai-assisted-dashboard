@@ -1694,7 +1694,7 @@ const server = http.createServer(async (req, res) => {
     // Read-only: the page shows a banner and nothing runs until the user clicks Analyze.
     if (req.method === "GET" && p === "/api/releases/pending") {
       const branches = await new Promise((resolve) => listReleaseBranches(resolve));
-      const newest = branches[0];
+      const newest = branches.find((b) => /^release\/\d{4}\.\d+(\.\d+)?$/.test(b)); // skip test/feature branches
       const busy = (b) =>
         [...runs.values()].some((r) => r.status === "running" && String(r.args || "").split(/\s+/).includes(b));
       const pending = newest && !busy(newest) && !(await findCompareReport(newest)) ? [newest] : [];

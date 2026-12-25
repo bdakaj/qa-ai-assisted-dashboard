@@ -24,7 +24,7 @@ if (fs.existsSync(path.join(ROOT, "package.json"))) {
   const pkg = JSON.parse(read("package.json"));
   if (pkg.dependencies && Object.keys(pkg.dependencies).length) fail(1, "package.json has runtime dependencies");
 }
-for (const f of ["server.js", "config.js", "demo.js", "lib/guards.js", "evals/run.js", "evals/grade.js", "evals/trace.js", "evals/regrade.js", "scripts/cycle-progress.js"]) {
+for (const f of ["server.js", "config.js", "demo.js", "lib/guards.js", "evals/run.js", "evals/grade.js", "evals/trace.js", "evals/regrade.js", "scripts/cycle-progress.js", "scripts/load-test.js"]) {
   for (const m of read(f).matchAll(/require\("([^"]+)"\)/g)) {
     if (!m[1].startsWith("node:") && !m[1].startsWith(".")) fail(1, `${f} requires "${m[1]}" (not a Node built-in)`);
   }
