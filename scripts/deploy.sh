@@ -82,11 +82,26 @@ stop_server() {
     for _ in $(seq 1 40); do lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 0.25; done
     lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1 && kill -9 "$pid" 2>/dev/null || true
   fi
+  # A leftover listener (e.g. started by hand) must be the dashboard before we touch it.
+  local left
+  left="$(lsof -ti "tcp:$PORT" -sTCP:LISTEN 2>/dev/null | head -1 || true)"
+  if [ -n "$left" ]; then
+    case "$(ps -o command= -p "$left" 2>/dev/null)" in
+      *server.js*) kill "$left"; sleep 1 ;;
+      *) die stop "Port $PORT is still held by another program" ;;
+    esac
+  fi
   rm -f "$PIDFILE"
 }
 
 start_server() {
-  ( cd "$ROOT/current" && nohup /bin/bash -c "$START" >> "$ROOT/server.log" 2>&1 & echo $! > "$PIDFILE" )
+  # cd first, then background only nohup: `cd && nohup ... &` would background the
+  # whole list in a wrapper shell that holds our stdout and owns the recorded PID.
+  (
+    cd "$ROOT/current" || exit 1
+    nohup /bin/bash -c "$START" < /dev/null >> "$ROOT/server.log" 2>&1 &
+    echo $! > "$PIDFILE"
+  )
 }
 
 health() { # expected-version -> 0 if healthy with that version

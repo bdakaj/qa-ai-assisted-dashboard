@@ -114,6 +114,8 @@ test("health: /api/health reports ok and the VERSION file", async () => {
   const body = await (await fetch(`${BASE}api/health`)).json();
   assert.equal(body.ok, true);
   assert.equal(body.version, fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim());
+  await page.waitForSelector("#appVersion");
+  assert.equal(await page.locator("#appVersion").textContent(), `v${body.version}`);
 });
 
 test("new release branch: the banner offers Analyze; one click starts the comparison → review chain", async () => {
