@@ -325,6 +325,17 @@ body {
 .banner.is-warn { background: var(--warn-soft); border-left: 3px solid var(--warn); }
 .banner.is-ok { background: var(--ok-soft); border-left: 3px solid var(--ok); }
 
+.release-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 20px 0;
+  flex: 0 0 auto;
+}
+.release-banner[hidden] { display: none; }
+.release-banner span { flex: 1 1 auto; }
+.btn-sm { padding: 5px 12px; font-size: 12.5px; }
+
 .stream {
   list-style: none;
   margin: 0;

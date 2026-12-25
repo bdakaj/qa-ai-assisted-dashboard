@@ -126,7 +126,8 @@ function readyTickets() {
   return tickets().filter((t) => t.status === "Ready for Testing");
 }
 
-const BRANCHES = ["release/2026.11.2", "release/2026.11.1", "release/2026.10.2", "release/2026.10.1"];
+// 2026.12.1 is the "just cut" branch with no Release Comparison yet, so the new-branch banner shows.
+const BRANCHES = ["release/2026.12.1", "release/2026.11.2", "release/2026.11.1", "release/2026.10.2", "release/2026.10.1"];
 
 /* ------------------------------------------------------------------ *
  * Test case helper (stands in for qa_testcase.py)
