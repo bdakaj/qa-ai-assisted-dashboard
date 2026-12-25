@@ -2233,6 +2233,17 @@ async function loadPendingRelease() {
 
 loadSkills().catch((err) => toast(`Could not load skills: ${err.message}`));
 loadPendingRelease();
+// Show the live version next to the title, so a deploy or rollback is visible on the page.
+api("/api/health")
+  .then((h) => {
+    const brand = document.querySelector(".brand");
+    if (!brand || !h.version) return;
+    const v = el("span", "pill", `v${h.version}`);
+    v.id = "appVersion";
+    v.title = `Started ${new Date(h.startedAt).toLocaleString()}`;
+    brand.appendChild(v);
+  })
+  .catch(() => {});
 renderNotifyBtn();
 
 // The Ready for Testing badge should show a count from any tab, not only
