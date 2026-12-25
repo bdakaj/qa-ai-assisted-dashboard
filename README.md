@@ -67,6 +67,23 @@ The skills are Claude Code custom commands that read the live codebase. They liv
 - **Release health:** before Release Readiness runs, `scripts/cycle-progress.js` exports the test cycle results per area from Zephyr (GET requests only) when `releaseCycles` and `ZEPHYR_TOKEN` are set. The report then opens with a Release health table by area: risk, critical changes, focus, and passed / failed / not run.
 - **Tests:** unit tests (`node --test tests/*.test.js`), browser tests of the dashboard in demo mode (`tests/e2e/`, Playwright), the architecture check and the [evals](evals/) run in GitHub Actions on every pull request and every merge to main; the evals run on demand.
 
+## Releases
+
+Every release goes through the same pipeline and every stage is timestamped.
+
+| Stage | Where | What happens |
+|---|---|---|
+| Tag | you | `git tag v1.5.0 && git push origin v1.5.0` (must match `VERSION`) |
+| Gate | GitHub Actions, [`release.yml`](.github/workflows/release.yml) | unit tests, architecture check, eval re-grade ($0), browser tests |
+| Package and publish | GitHub Actions | `git archive` tarball plus SHA-256, published as a GitHub Release |
+| Deploy | `scripts/deploy.sh staging v1.5.0` | download, verify checksum, install to `releases/v1.5.0/`, switch `current`, restart |
+| Health check | `deploy.sh` | `GET /api/health` must return `ok` and the new version, otherwise it **rolls back automatically** |
+| Rollback | `scripts/rollback.sh staging` | back to the previous release, health-checked |
+
+`deploy.sh` refuses to restart while a skill run is in progress, writes each stage to `deploy-log.jsonl`, and has a drill flag (`--drill-fail-health`) that forces the automatic rollback. `deploy/staging.env` runs this demo build on port 4318. The load test (`node scripts/load-test.js --base http://localhost:4318 --users 30`) sends GETs only, so it starts no runs and costs nothing. Nothing in the pipeline runs on a schedule.
+
+On page load the dashboard checks for a release branch with no Release Comparison report and shows a banner with **Analyze**. Nothing runs until you click it.
+
 ## Use it for real
 
 1. Copy `config.example.json` to `config.json` and fill it in (workspace folder, Jira project key, Jira URL, acceptance criteria field, Zephyr cycles).

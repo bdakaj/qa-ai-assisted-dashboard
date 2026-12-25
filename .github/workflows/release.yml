@@ -1,0 +1,55 @@
+name: Release
+
+# Runs only when a version tag (v1.2.3) is pushed. Nothing runs on a schedule.
+# gate -> package -> publish a GitHub Release with the tarball and its SHA-256.
+# Deploying is a separate, manual step: scripts/deploy.sh <env> <tag>.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Gate (tests, browser tests, architecture, re-grade)
+    # Pinned: Playwright 1.60 doesn't support Ubuntu 26.04 (ubuntu-latest) yet.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tag matches VERSION
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(cat VERSION)" || { echo "Tag $GITHUB_REF_NAME does not match VERSION $(cat VERSION)"; exit 1; }
+      - run: node --test tests/*.test.js
+      - run: node scripts/check-architecture.js
+      - name: Re-grade the latest stored eval run ($0)
+        run: node evals/regrade.js "$(ls -d evals/results/*/ | sort | tail -1)"
+      - run: npm install --no-save --no-package-lock @playwright/test@1.60.0
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/e2e/*.e2e.js
+
+  publish:
+    name: Package and publish
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package
+        run: |
+          mkdir dist
+          name="qa-dashboard-${GITHUB_REF_NAME}"
+          git archive --format=tar.gz --prefix="${name}/" -o "dist/${name}.tar.gz" "$GITHUB_REF_NAME"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256" && cat "${name}.tar.gz.sha256")
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Gate passed in ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Deploy: scripts/deploy.sh <staging|production> ${GITHUB_REF_NAME}"

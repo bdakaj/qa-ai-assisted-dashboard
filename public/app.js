@@ -2178,10 +2178,61 @@ function renderMarkdown(md) {
 }
 
 /* ------------------------------------------------------------------ *
+ * new release branch banner
+ * Shown on page load only. Nothing runs (or costs anything) until the
+ * user clicks Analyze, which starts Release Readiness; with no Release
+ * Comparison report yet, that runs first and waits for review.
+ * ------------------------------------------------------------------ */
+
+const DISMISSED_KEY = "dismissedReleaseBanner";
+
+async function loadPendingRelease() {
+  const banner = $("#releaseBanner");
+  let pending = [];
+  try {
+    ({ pending } = await api("/api/releases/pending"));
+  } catch {
+    return;
+  }
+  const branch = pending[0];
+  if (!branch || localStorage.getItem(DISMISSED_KEY) === branch) {
+    banner.hidden = true;
+    return;
+  }
+  $("#releaseBannerText").textContent = `New release branch ${branch}: no Release Comparison yet.`;
+  banner.hidden = false;
+  $("#releaseDismissBtn").onclick = () => {
+    localStorage.setItem(DISMISSED_KEY, branch);
+    banner.hidden = true;
+  };
+  $("#releaseAnalyzeBtn").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { run, notice } = await api("/api/runs", {
+        method: "POST",
+        body: JSON.stringify({ skillId: "release-readiness", values: { newBranch: branch } }),
+      });
+      if (notice) toast(notice, "ok");
+      banner.hidden = true;
+      state.runs.set(run.id, run);
+      activateTab("run");
+      attachRun(run.id);
+      renderRunsStrip();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ *
  * boot
  * ------------------------------------------------------------------ */
 
 loadSkills().catch((err) => toast(`Could not load skills: ${err.message}`));
+loadPendingRelease();
 renderNotifyBtn();
 
 // The Ready for Testing badge should show a count from any tab, not only

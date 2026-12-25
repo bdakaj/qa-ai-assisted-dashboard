@@ -108,3 +108,33 @@ test("review step: with no release-compare report, Release Comparison runs first
   assert.equal(await page.locator("#runsList .pill-warn", { hasText: "review" }).count(), 0);
   assert.deepEqual(pageErrors, []);
 });
+
+test("health: /api/health reports ok and the VERSION file", async () => {
+  const fs = require("node:fs");
+  const body = await (await fetch(`${BASE}api/health`)).json();
+  assert.equal(body.ok, true);
+  assert.equal(body.version, fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim());
+});
+
+test("new release branch: the banner offers Analyze; one click starts the comparison → review chain", async () => {
+  const banner = page.locator("#releaseBanner");
+  await banner.waitFor({ state: "visible" });
+  assert.match((await banner.textContent()) || "", /New release branch release\/2026\.12\.1/);
+
+  // Nothing ran just because the page loaded.
+  const runs = (await (await fetch(`${BASE}api/runs`)).json()).runs;
+  assert.equal(runs.filter((r) => /2026\.12\.1/.test(r.prompt)).length, 0);
+
+  await page.locator("#releaseAnalyzeBtn").click();
+  const toast = await page.waitForSelector(".toast:has-text('Running Release Comparison first')");
+  assert.ok(toast);
+  await page.waitForFunction(() => /\/release-compare release\/2026\.12\.1/.test(document.querySelector("#runMeta").textContent));
+  assert.equal(await banner.isHidden(), true);
+
+  // While that run is in flight, a reload does not offer the branch again.
+  await page.reload();
+  await page.waitForSelector("#skillList .skill-form");
+  await page.waitForTimeout(500);
+  assert.equal(await banner.isHidden(), true);
+  assert.deepEqual(pageErrors, []);
+});

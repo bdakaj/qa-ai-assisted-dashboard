@@ -29,6 +29,14 @@ const WORKSPACE_ROOT = CFG.workspaceRoot;
 const REPORTS_DIR = CFG.reportsDir;
 /** Run logs, notification and test case state: per install, never committed. */
 const DATA_DIR = demo ? demo.STATE : __dirname;
+const VERSION = (() => {
+  try {
+    return fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim();
+  } catch {
+    return "dev";
+  }
+})();
+const STARTED_AT = new Date().toISOString();
 const RUNS_DIR = path.join(DATA_DIR, "runs");
 const PUBLIC_DIR = path.join(__dirname, "public");
 const TESTCASES_FILE = path.join(DATA_DIR, "testcases.json");
@@ -1675,6 +1683,22 @@ const server = http.createServer(async (req, res) => {
         regressionLabel: CFG.regressionLabel,
         demo: !!demo,
       });
+    }
+
+    // Liveness for deploy health checks: no auth, no external calls.
+    if (req.method === "GET" && p === "/api/health") {
+      return sendJson(res, 200, { ok: true, version: VERSION, startedAt: STARTED_AT, demo: !!demo });
+    }
+
+    // The newest release branch, when it has no Release Comparison report yet.
+    // Read-only: the page shows a banner and nothing runs until the user clicks Analyze.
+    if (req.method === "GET" && p === "/api/releases/pending") {
+      const branches = await new Promise((resolve) => listReleaseBranches(resolve));
+      const newest = branches.find((b) => /^release\/\d{4}\.\d+(\.\d+)?$/.test(b)); // skip test/feature branches
+      const busy = (b) =>
+        [...runs.values()].some((r) => r.status === "running" && String(r.args || "").split(/\s+/).includes(b));
+      const pending = newest && !busy(newest) && !(await findCompareReport(newest)) ? [newest] : [];
+      return sendJson(res, 200, { pending });
     }
 
     if (req.method === "GET" && p === "/api/branches") {
