@@ -140,3 +140,22 @@ test("new release branch: the banner offers Analyze; one click starts the compar
   assert.equal(await banner.isHidden(), true);
   assert.deepEqual(pageErrors, []);
 });
+
+test("Stop ends a run, and the same ticket can't be started twice meanwhile", async () => {
+  const post = (p, body) => fetch(`${BASE}api/${p}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const start = () => post("runs", { skillId: "qa-ticket", values: { ticket: "SHOP-104" } });
+  const first = await start();
+  assert.equal(first.status, 201);
+  assert.equal((await start()).status, 409);
+  const { run } = await first.json();
+  await post(`runs/${run.id}/stop`, {});
+  const read = async () => (await (await fetch(`${BASE}api/runs/${run.id}`)).json()).run;
+  let now = await read();
+  for (let i = 0; i < 100 && !now.endedAt; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    now = await read();
+  }
+  assert.ok(now.endedAt, "the run never ended");
+  assert.equal(now.status, "stopped");
+  assert.deepEqual(now.reports, []);
+});

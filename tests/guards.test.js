@@ -56,3 +56,14 @@ test("rate limit: an invalid max is an error, and a released slot can be reused"
   limiter.release();
   assert.equal(limiter.take().ok, true);
 });
+
+test("releases order by version; a suffix or an unreachable origin never blocks a comparison", () => {
+  const { compareReleases, checkComparison } = require("../lib/guards");
+  const sorted = ["release/2026.9", "release/2027.01", "release/2026.17.1", "release/2026.18", "release/2026.17"].sort(compareReleases);
+  assert.deepEqual(sorted, ["release/2026.9", "release/2026.17", "release/2026.17.1", "release/2026.18", "release/2027.01"]);
+  const offline = { list: [], complete: false };
+  assert.equal(checkComparison({ newBranch: "release/2026.18" }, offline).ok, true);
+  assert.equal(checkComparison({ newBranch: "release/2026.3.AM", oldBranch: "release/2026.3.1" }, offline).ok, true);
+  assert.equal(checkComparison({ newBranch: "2026.18", oldBranch: "release/2026.18" }, offline).code, "same-branch");
+  assert.equal(checkComparison({ newBranch: "2026.18" }, { list: ["release/2026.18"], complete: true }).ok, true);
+});

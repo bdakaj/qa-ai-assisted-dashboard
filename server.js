@@ -28,7 +28,7 @@ if (demo) demo.seed();
 const WORKSPACE_ROOT = CFG.workspaceRoot;
 const REPORTS_DIR = CFG.reportsDir;
 /** Run logs, notification and test case state: per install, never committed. */
-const DATA_DIR = demo ? demo.STATE : __dirname;
+const DATA_DIR = demo ? demo.STATE : process.env.QA_DASH_DATA_DIR || __dirname;
 const VERSION = (() => {
   try {
     return fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim();
@@ -320,12 +320,29 @@ function startDemoRun(run) {
   return run;
 }
 
+/** What a run works on. Release Readiness ignores the report name, and release/ is optional. */
+function runTarget(skillId, args) {
+  const parts = String(args || "").split(/\s+/).map((a) => a.replace(/^release\//, ""));
+  return skillId === "release-readiness" ? parts[0] : parts.join(" ");
+}
+
+/** Two runs on the same target would pay twice and overwrite each other's report. */
+function assertNotRunning(skill, values) {
+  const target = runTarget(skill.id, skill.buildArgs(values));
+  for (const r of runs.values()) {
+    if (r.status === "running" && r.skillId === skill.id && runTarget(r.skillId, r.args) === target) {
+      throw httpError(409, `${skill.name}${target ? ` for ${target}` : ""} is already running.`);
+    }
+  }
+}
+
 async function startRun(skill, values, model, chainFrom = null) {
-  const cycleFile = skill.id === "release-readiness" ? await exportCycleProgress(values.newBranch) : null;
   const argString = skill.buildArgs(values);
   const run = makeRun(skill, argString, model);
   run.chainFrom = chainFrom;
+  // Registered before the first await, so the duplicate and three-run checks see it.
   runs.set(run.id, run);
+  const cycleFile = skill.id === "release-readiness" ? await exportCycleProgress(values.newBranch) : null;
   run.logStream = fs.createWriteStream(path.join(RUNS_DIR, `${run.id}.jsonl`), {
     flags: "a",
   });
@@ -358,6 +375,12 @@ async function startRun(skill, values, model, chainFrom = null) {
   if (skill.id === "release-readiness" && !demo) {
     emit(run, { kind: "notice", text: cycleFile ? `Cycle progress exported: ${cycleFile}` : "No cycle progress exported (no release cycles configured, or no ZEPHYR_TOKEN); Release health will say it isn't available." });
   }
+  // Stopped while the cycle export or report snapshot was still going: don't launch anything.
+  if (run.status !== "running") {
+    finishRun(run);
+    return run;
+  }
+
   if (demo) return startDemoRun(run);
 
   // No shell: argv array, so ticket/branch strings can never be interpreted.
@@ -658,29 +681,49 @@ function loadHistory() {
  * Release branch lookup (populates the release-compare datalist)
  * ------------------------------------------------------------------ */
 
-let branchCache = { at: 0, list: [] };
+const BRANCH_TTL = 5 * 60_000;
+let branchCache = { at: 0, list: [], complete: false };
+let branchLookup = null;
 
-function listReleaseBranches(cb) {
-  if (demo) return cb(demo.branches());
-  if (Date.now() - branchCache.at < 60_000 && branchCache.list.length) {
-    return cb(branchCache.list);
+function gitLines(args, timeout) {
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      args,
+      { timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+      (err, stdout) => resolve(err ? null : stdout.split("\n").map((l) => l.trim()).filter(Boolean))
+    );
+  });
+}
+
+/** One repo's release branches, asked from origin; the last fetched refs if origin can't be reached. */
+async function repoReleaseBranches(dir) {
+  // ls-remote changes nothing locally, so it can't collide with a skill's own git pull.
+  const remote = await gitLines(["-C", dir, "ls-remote", "--heads", "origin", "refs/heads/release/*"], 15_000);
+  if (remote) return { live: true, names: remote.map((l) => l.replace(/^\S+\s+refs\/heads\//, "")) };
+  const local = await gitLines(["-C", dir, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/release"], 10_000);
+  return { live: false, names: (local || []).map((l) => l.replace(/^refs\/remotes\/origin\//, "")) };
+}
+
+/**
+ * Release branches of every configured repo, newest version first. `complete` is false when a
+ * repo couldn't be asked live, so a missing name then proves nothing.
+ */
+function releaseBranches(maxAge = BRANCH_TTL) {
+  if (demo) return Promise.resolve({ list: demo.branches(), complete: true });
+  if (branchCache.complete && Date.now() - branchCache.at < maxAge) return Promise.resolve(branchCache);
+  if (!branchLookup) {
+    branchLookup = Promise.all(CFG.releaseRepos.map(repoReleaseBranches))
+      .then((repos) => {
+        const list = [...new Set(repos.flatMap((r) => r.names))].sort((a, b) => guards.compareReleases(b, a));
+        branchCache = { at: Date.now(), list, complete: repos.every((r) => r.live) };
+        return branchCache;
+      })
+      .finally(() => {
+        branchLookup = null;
+      });
   }
-  execFile(
-    "git",
-    ["-C", CFG.releaseRepo, "for-each-ref",
-      "--sort=-committerdate", "--count=60",
-      "--format=%(refname:short)", "refs/remotes/origin/release"],
-    { timeout: 10_000 },
-    (err, stdout) => {
-      if (err) return cb([]);
-      const list = stdout
-        .split("\n")
-        .map((s) => s.trim().replace(/^origin\//, ""))
-        .filter(Boolean);
-      branchCache = { at: Date.now(), list };
-      cb(list);
-    }
-  );
+  return branchLookup;
 }
 
 /* ------------------------------------------------------------------ *
@@ -837,6 +880,8 @@ const NOTIF_FIRST_LOOKBACK = 2 * 24 * 3600_000;
 const NOTIF_KEEP = 300;
 const NOTIF_MIN_INTERVAL = 30_000;
 const NOTIF_MAX_PAGES = 3;
+/** Jira's search index lags, so each check re-reads a little of the last one; event ids dedupe. */
+const NOTIF_OVERLAP = 5 * 60_000;
 
 let jiraCreds = null;
 
@@ -1099,9 +1144,9 @@ function checkNotifications() {
         const me = await jiraGet("/rest/api/3/myself");
         store.me = { accountId: me.accountId, timeZone: me.timeZone || "UTC", name: me.displayName };
       }
-      const since = store.lastChecked || startedAt - NOTIF_FIRST_LOOKBACK;
-      // A minute of overlap: event ids dedupe, and nothing slips between checks.
-      const jql = `project = ${PROJECT_KEY} AND updated >= "${jqlDate(since - 60_000, store.me.timeZone)}" ORDER BY updated DESC`;
+      // Used for both the search and the per-event filter: the overlap only works if they agree.
+      const since = store.lastChecked ? store.lastChecked - NOTIF_OVERLAP : startedAt - NOTIF_FIRST_LOOKBACK;
+      const jql = `project = ${PROJECT_KEY} AND updated >= "${jqlDate(since, store.me.timeZone)}" ORDER BY updated DESC`;
 
       const known = new Set(store.items.map((n) => n.id));
       const fresh = [];
@@ -1690,19 +1735,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, version: VERSION, startedAt: STARTED_AT, demo: !!demo });
     }
 
-    // The newest release branch, when it has no Release Comparison report yet.
+    // The newest release branches that have no Release Comparison report yet.
     // Read-only: the page shows a banner and nothing runs until the user clicks Analyze.
     if (req.method === "GET" && p === "/api/releases/pending") {
-      const branches = await new Promise((resolve) => listReleaseBranches(resolve));
-      const newest = branches.find((b) => /^release\/\d{4}\.\d+(\.\d+)?$/.test(b)); // skip test/feature branches
+      // The three highest versions, so a hotfix of the previous release is noticed too.
+      const newest = (await releaseBranches()).list
+        .filter((b) => /^release\/\d{4}\.\d+(\.\d+)?$/.test(b)) // skip test/feature branches
+        .slice(0, demo ? 1 : 3); // the demo has one "just cut" branch
       const busy = (b) =>
         [...runs.values()].some((r) => r.status === "running" && String(r.args || "").split(/\s+/).includes(b));
-      const pending = newest && !busy(newest) && !(await findCompareReport(newest)) ? [newest] : [];
+      const pending = [];
+      for (const b of newest) if (!busy(b) && !(await findCompareReport(b))) pending.push(b);
       return sendJson(res, 200, { pending });
     }
 
     if (req.method === "GET" && p === "/api/branches") {
-      return listReleaseBranches((list) => sendJson(res, 200, { branches: list }));
+      return sendJson(res, 200, { branches: (await releaseBranches()).list });
     }
 
     if (req.method === "GET" && p === "/api/jira/ready") {
@@ -1774,13 +1822,6 @@ const server = http.createServer(async (req, res) => {
       }
 
       const model = MODELS.includes(body.model) ? body.model : skill.defaultModel;
-      const active = [...runs.values()].filter((r) => r.status === "running");
-      if (active.length >= 3) {
-        return sendJson(res, 429, {
-          error: "Three runs are already in flight. Let one finish first.",
-        });
-      }
-
       // No release-compare report yet: run Release Comparison first, then wait for review.
       let chainFor = null;
       let runSkill = skill;
@@ -1793,6 +1834,22 @@ const server = http.createServer(async (req, res) => {
         runModel = runSkill.defaultModel;
       }
 
+      // A comparison of a branch that doesn't exist, or in reverse order, costs money and writes nothing.
+      if (runSkill.id === "release-compare") {
+        let known = await releaseBranches();
+        let check = guards.checkComparison(runValues, known);
+        if (!check.ok && check.code === "no-branch") {
+          known = await releaseBranches(10_000); // it may have been cut since the last lookup
+          check = guards.checkComparison(runValues, known);
+        }
+        if (!check.ok) return sendJson(res, 400, { error: check.message, guard: check.code });
+      }
+
+      // No await between these checks and startRun, so two requests can't both pass.
+      assertNotRunning(runSkill, runValues);
+      if ([...runs.values()].filter((r) => r.status === "running").length >= 3) {
+        return sendJson(res, 429, { error: "Three runs are already in flight. Let one finish first." });
+      }
       const slot = runLimiter.take();
       if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
 
@@ -1805,7 +1862,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (chainFor) {
         run.chain = { ...chainFor, state: "compare-running" };
-        recordChain(run);
+        if (run.endedAt) settleChain(run); // stopped before it launched
+        else recordChain(run);
         return sendJson(res, 201, {
           run: runSummary(run),
           chained: true,
@@ -1894,13 +1952,19 @@ const server = http.createServer(async (req, res) => {
       if (active.length >= 3) {
         return sendJson(res, 429, { error: "Three runs are already in flight. Let one finish first." });
       }
+      // The file check above awaited, so another click may have got here first.
+      if (run.chain !== chain) return sendJson(res, 409, { error: "Release Readiness was already started from this review." });
+      const next = SKILLS_BY_ID.get(chain.next);
+      assertNotRunning(next, { newBranch: chain.values.newBranch, reportFile: chain.report });
       const slot = runLimiter.take();
       if (!slot.ok) return sendJson(res, 429, { error: slot.message, guard: "rate-limit" });
-      const next = SKILLS_BY_ID.get(chain.next);
+      // In memory only: if the server dies here, the review is still waiting after a restart.
+      run.chain = { ...chain, state: "starting" };
       let nextRun;
       try {
         nextRun = await startRun(next, { newBranch: chain.values.newBranch, reportFile: chain.report }, chain.model || next.defaultModel, run.id);
       } catch (err) {
+        run.chain = chain;
         runLimiter.release();
         throw err;
       }
@@ -1913,9 +1977,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && m) {
       const run = runs.get(m[1]);
       if (!run) return sendJson(res, 404, { error: "No such run." });
-      if (run.child) {
+      if (run.status === "running") {
         run.status = "stopped";
         run.error = "Stopped from the dashboard.";
+      }
+      if (run.child) {
         run.child.kill("SIGTERM");
         const child = run.child;
         setTimeout(() => {
@@ -2067,6 +2133,7 @@ const server = http.createServer(async (req, res) => {
 
     return serveStatic(req, res, p);
   } catch (err) {
+    if (err && err.status) return sendJson(res, err.status, { error: err.message });
     // Full error (with stack) goes to the server log only; the browser gets the message.
     console.error(err);
     const message = err instanceof Error ? err.message : "Internal error (see the server log).";
@@ -2076,7 +2143,7 @@ const server = http.createServer(async (req, res) => {
 
 loadHistory();
 
-server.listen(PORT, HOST, () => {
+if (require.main === module) server.listen(PORT, HOST, () => {
   console.log(`\n  QA AI-assisted Dashboard  →  http://localhost:${PORT}${demo ? "  (demo mode)" : ""}\n`);
   console.log(`  reports   ${REPORTS_DIR}`);
   console.log(`  run logs  ${RUNS_DIR} (${runs.size} on record)`);
@@ -2098,5 +2165,9 @@ function shutdown() {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000);
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+if (require.main === module) {
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+module.exports = { server, checkNotifications }; // for the tests
