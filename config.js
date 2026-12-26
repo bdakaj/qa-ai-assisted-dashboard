@@ -13,7 +13,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const CONFIG_FILE = path.join(__dirname, "config.json");
+const CONFIG_FILE = process.env.QA_DASH_CONFIG || path.join(__dirname, "config.json");
 
 const DEFAULTS = {
   /** Folder Claude Code runs in: the one holding your repos and .claude/commands */
@@ -30,6 +30,8 @@ const DEFAULTS = {
   acceptanceField: "customfield_10000",
   /** Repo whose origin/release/* branches feed the release-compare picker */
   releaseRepo: null, // defaults to workspaceRoot
+  /** Several repos instead of one, when a release (or a hotfix) can be cut in only some of them */
+  releaseRepos: null, // defaults to [releaseRepo]
   /** Helper script used by /qa-testcase (parse, check, cycles, create, …) */
   testcaseScript: null, // defaults to <workspaceRoot>/.claude/scripts/qa_testcase.py
   /** Label shown for the regression cycle folder in the test case dialog */
@@ -74,6 +76,7 @@ function load() {
 
   cfg.reportsDir = cfg.reportsDir || path.join(cfg.workspaceRoot, "qa-reports");
   cfg.releaseRepo = cfg.releaseRepo || cfg.workspaceRoot;
+  if (!cfg.releaseRepos || !cfg.releaseRepos.length) cfg.releaseRepos = [cfg.releaseRepo];
   cfg.brainDir = cfg.brainDir || path.join(cfg.workspaceRoot, "brain");
   cfg.testcaseScript = cfg.testcaseScript || path.join(cfg.workspaceRoot, ".claude/scripts/qa_testcase.py");
   cfg.claudeBin = process.env.QA_DASH_CLAUDE || cfg.claudeBin;

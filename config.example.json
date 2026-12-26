@@ -5,7 +5,7 @@
   "readyStatus": "Ready for Testing",
   "jiraBrowseUrl": "https://your-company.atlassian.net/browse/",
   "acceptanceField": "customfield_10000",
-  "releaseRepo": "/path/to/your/workspace/frontend",
+  "releaseRepos": ["/path/to/your/workspace/frontend", "/path/to/your/workspace/backend"],
   "testcaseScript": "/path/to/your/workspace/.claude/scripts/qa_testcase.py",
   "regressionLabel": "Regression",
   "smokeCycle": { "key": "PROJ-R1", "name": "Smoke / Critical Paths", "limit": 50 },

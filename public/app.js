@@ -773,6 +773,8 @@ function renderChainBox(run, box) {
     const open = el("button", "btn btn-ghost", "Open the Release Readiness run");
     open.addEventListener("click", () => state.runs.has(c.nextRunId) && attachRun(c.nextRunId));
     wrap.appendChild(open);
+  } else if (c.state === "starting") {
+    wrap.appendChild(el("div", "small dim", "Release Readiness is starting."));
   } else if (c.state === "compare-failed") {
     wrap.appendChild(el("div", "small", c.reason || "Release Readiness was not started."));
   } else {
@@ -2194,15 +2196,16 @@ async function loadPendingRelease() {
   } catch {
     return;
   }
-  const branch = pending[0];
-  if (!branch || localStorage.getItem(DISMISSED_KEY) === branch) {
+  const dismissed = (localStorage.getItem(DISMISSED_KEY) || "").split(",");
+  const branch = pending.find((b) => !dismissed.includes(b));
+  if (!branch) {
     banner.hidden = true;
     return;
   }
   $("#releaseBannerText").textContent = `New release branch ${branch}: no Release Comparison yet.`;
   banner.hidden = false;
   $("#releaseDismissBtn").onclick = () => {
-    localStorage.setItem(DISMISSED_KEY, branch);
+    localStorage.setItem(DISMISSED_KEY, [...dismissed.filter(Boolean), branch].slice(-20).join(","));
     banner.hidden = true;
   };
   $("#releaseAnalyzeBtn").onclick = async (e) => {
